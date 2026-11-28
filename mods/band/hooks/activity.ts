@@ -74,7 +74,9 @@ export const toolNameOf = (command: string): string => command.split(' ')[0] ?? 
 
 export type Activity = { kind: ActivityKind; word: string; icon: string; detail: string; tone: Tone }
 
-const NOTED_WORD = /^(BG |quiet )/
+const REQUEST_WORD = 'thinking '
+
+const NOTED_WORD = /^(BG |quiet |thinking )/
 
 const activityKindOf = (row: AgentRow): { kind: ActivityKind; detail: string } => {
   const isMain = row.id === MAIN_ID
@@ -126,7 +128,9 @@ export const activityOf = (row: AgentRow, now: number): Activity => {
   const noted = stateWordOf(row, now)
   const idleSince = kind === 'idle' && row.segments.length > 0 ? 'since ' + formatSpan(now - lastEventAt(row)) : detail
 
-  return { kind, word: ACTIVITY_WORD[kind], icon: ACTIVITY_ICON[kind], detail: NOTED_WORD.test(noted) ? noted.toLowerCase() : idleSince, tone: toneOfKind(kind, isMain) }
+  const notedDetail = noted.startsWith(REQUEST_WORD) ? noted.slice(REQUEST_WORD.length) : noted.toLowerCase()
+
+  return { kind, word: ACTIVITY_WORD[kind], icon: ACTIVITY_ICON[kind], detail: NOTED_WORD.test(noted) ? notedDetail : idleSince, tone: toneOfKind(kind, isMain) }
 }
 
 export const STRIP_CELLS = 24

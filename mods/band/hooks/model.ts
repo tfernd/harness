@@ -38,6 +38,12 @@ export const STATE_ICON: Record<AgentState, string> = {
 export const phaseOf = (state: AgentState): Phase => (state === 'done' ? 'done' : state === 'failed' ? 'failed' : 'live')
 export const isLive = (state: AgentState): boolean => phaseOf(state) === 'live'
 export const isLingering = (endedAt: number, boundary: number): boolean => endedAt > boundary - LINGER_MS
+const withoutRequest = (row: AgentRow): AgentRow => {
+  const { requestStartedAt: _ended, ...rest } = row
+
+  return rest
+}
+
 export const agentTypeName = (type: string): string => type.slice(type.indexOf(':') + 1)
 
 export const newAgent = (input: { id: string; label: string; group: string; groupLabel: string; now: number }): AgentRow => ({
@@ -143,7 +149,7 @@ export const moveAgent = (store: AgentStore, change: { id: string; state: AgentS
   const isEnd = !isLive(change.state)
   const opened = { state: change.state, from: change.now, to: isEnd ? change.now : null }
   const moved: AgentRow = {
-    ...row,
+    ...(isEnd ? withoutRequest(row) : row),
     state: change.state,
     command: change.command,
     endedAt: isEnd ? change.now : null,
@@ -193,10 +199,16 @@ export const quietMs = (row: AgentRow, now: number): number | null => {
     return null
   }
 
+  if (row.requestStartedAt !== undefined) {
+    return null
+  }
+
   const quiet = now - lastEventAt(row)
 
   return quiet >= QUIET_AFTER_MS ? quiet : null
 }
+
+export const requestAgeMs = (row: AgentRow, now: number): number | null => (row.requestStartedAt === undefined || !(row.state === 'thinking' || (row.state === 'launched' && row.id !== MAIN_ID)) ? null : Math.max(0, now - row.requestStartedAt))
 
 export const stateWordOf = (row: AgentRow, now: number): string => {
   const background = row.background ?? 0
@@ -204,6 +216,12 @@ export const stateWordOf = (row: AgentRow, now: number): string => {
 
   if (background > 0 && isHeldByBackground) {
     return `BG ${background}`
+  }
+
+  const requestAge = requestAgeMs(row, now)
+
+  if (requestAge !== null && requestAge >= QUIET_AFTER_MS) {
+    return `thinking ${formatSpan(requestAge)}`
   }
 
   const quiet = quietMs(row, now)
@@ -220,7 +238,7 @@ export const nextQuietChangeMs = (rows: Iterable<AgentRow>, now: number): number
 
   for (const row of rows) {
     const isTracked = isLive(row.state) && !(row.id === MAIN_ID && row.state === 'launched')
-    const quiet = now - lastEventAt(row)
+    const quiet = now - (row.requestStartedAt ?? lastEventAt(row))
     const wait = quiet < QUIET_AFTER_MS ? QUIET_AFTER_MS - quiet : QUIET_STEP_MS - ((quiet - QUIET_AFTER_MS) % QUIET_STEP_MS)
 
     if (isTracked && (soonest === null || wait < soonest)) {
@@ -349,6 +367,28 @@ export const recordTurnUsage = (store: AgentStore, input: { id: string; tokens: 
   return { ...store, rows: store.rows.map(row => (row.id === input.id ? grow(row) : row)) }
 }
 
+export const startRequest = (store: AgentStore, input: { id: string; now: number }): AgentStore => {
+  const mark = (row: AgentRow): AgentRow => ({ ...row, requestStartedAt: input.now })
+
+  if (input.id === MAIN_ID) {
+    const ready = ensureMain(store, input.now)
+
+    return ready.main === null ? ready : { ...ready, main: mark(ready.main) }
+  }
+
+  return { ...store, rows: store.rows.map(row => (row.id === input.id ? mark(row) : row)) }
+}
+
+export const endRequest = (store: AgentStore, id: string): AgentStore => {
+  if (id === MAIN_ID) {
+    return store.main === null || store.main.requestStartedAt === undefined ? store : { ...store, main: withoutRequest(store.main) }
+  }
+
+  const row = store.rows.find(agent => agent.id === id)
+
+  return row === undefined || row.requestStartedAt === undefined ? store : { ...store, rows: store.rows.map(agent => (agent.id === id ? withoutRequest(agent) : agent)) }
+}
+
 export type PendingUsage = { id: string; tokens: TurnTokens; model: string }
 
 export const applyPendingUsage = (store: AgentStore, pending: readonly PendingUsage[], now: number): { store: AgentStore; applied: readonly PendingUsage[] } => {
@@ -384,7 +424,7 @@ export const closeOpen = (store: AgentStore, closeAt: number): AgentStore => {
   }
 
   const segments = main.segments.map(segment => (segment.to === null ? { ...segment, to: closeAt } : segment))
-  const rested: AgentRow = { ...main, state: 'launched', command: null, background: 0, segments: compactSegments(segments) }
+  const rested: AgentRow = { ...withoutRequest(main), state: 'launched', command: null, background: 0, segments: compactSegments(segments) }
 
   return { ...withTasks(failed, MAIN_ID, []), main: rested }
 }

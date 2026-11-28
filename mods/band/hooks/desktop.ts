@@ -4,7 +4,7 @@ import { type Activity, type CellKind, activityOf, cellsOf } from './activity'
 import { estimateCostUsd, formatUsd, tokensInOf } from './cost'
 import { formatAge, formatTokens } from './format'
 import { type Window, earliestStart, nextLeaveMs, splitByWindow, windowFor } from './layout'
-import { MAIN_ID, newMainRow } from './model'
+import { MAIN_ID, isLive, newMainRow } from './model'
 
 export const TIMELINE_RANGES: readonly Range[] = ['1m', '5m', '1h', 'session']
 export const MINI_LANES_RANGE: Range = '5m'
@@ -38,7 +38,11 @@ const costTextOf = (usd: number | null): string => (usd === null ? '' : '~' + fo
 
 export const NO_USAGE_TEXT = 'no usage'
 
-const tokensTextOf = (row: AgentRow, cost: string): string => (row.usage === undefined ? (cost === '' ? NO_USAGE_TEXT : '') : formatTokens(tokensInOf(row.usage)) + '↓ ' + formatTokens(row.usage.output) + '↑')
+export const FIRST_REQUEST_TEXT = 'first request…'
+
+const missingUsageTextOf = (row: AgentRow): string => (row.id !== MAIN_ID && isLive(row.state) ? FIRST_REQUEST_TEXT : NO_USAGE_TEXT)
+
+const tokensTextOf = (row: AgentRow, cost: string): string => (row.usage === undefined ? (cost === '' ? missingUsageTextOf(row) : '') : formatTokens(tokensInOf(row.usage)) + '↓ ' + formatTokens(row.usage.output) + '↑')
 
 export type MainEstimate = { usd: number | null; isFromTotal: boolean }
 

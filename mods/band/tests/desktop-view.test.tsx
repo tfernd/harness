@@ -390,7 +390,7 @@ test('a tile bottom line can shrink its strip, keeps time and cost at natural wi
     expect((await ui.find({ key: 'time-' + id }))?.props['flexShrink']).toBe(0)
   }
 
-  expect(await textOf(ui, 'tokens-a1')).toBe('no usage')
+  expect(await textOf(ui, 'tokens-a1')).toBe('first request…')
   expect(await textOf(ui, 'cost-a1')).toBe('')
   expect(await textOf(ui, 'bottom-a1')).not.toContain('—')
   await ui.unmount()
@@ -417,7 +417,7 @@ test('every tile bottom line has the same strip and slot boxes, and no tile text
   }
 
   expect(await textOf(ui, 'tokens-a1')).toBe('8.1M↓ 92k↑')
-  expect(await textOf(ui, 'tokens-a2')).toBe('no usage')
+  expect(await textOf(ui, 'tokens-a2')).toBe('first request…')
   expect(await boxesOf('a2')).toEqual(await boxesOf('a1'))
   expect(await boxesOf('main')).toEqual(await boxesOf('a1'))
 

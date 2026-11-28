@@ -25,6 +25,7 @@ export type AgentRow = {
   type?: string
   model?: string
   usage?: AgentUsage
+  requestStartedAt?: number
   failReason?: string
 }
 

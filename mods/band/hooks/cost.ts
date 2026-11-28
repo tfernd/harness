@@ -56,6 +56,24 @@ export const addUsage = (total: AgentUsage | undefined, turn: TurnTokens): Agent
   }
 }
 
+export const ZERO_TOKENS: TurnTokens = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+export const addTokens = (left: TurnTokens, right: TurnTokens): TurnTokens => ({
+  input_tokens: left.input_tokens + right.input_tokens,
+  output_tokens: left.output_tokens + right.output_tokens,
+  cache_read_input_tokens: left.cache_read_input_tokens + right.cache_read_input_tokens,
+  cache_creation_input_tokens: left.cache_creation_input_tokens + right.cache_creation_input_tokens,
+})
+
+export const remainderTokens = (total: TurnTokens, counted: TurnTokens): TurnTokens => ({
+  input_tokens: Math.max(0, total.input_tokens - counted.input_tokens),
+  output_tokens: Math.max(0, total.output_tokens - counted.output_tokens),
+  cache_read_input_tokens: Math.max(0, total.cache_read_input_tokens - counted.cache_read_input_tokens),
+  cache_creation_input_tokens: Math.max(0, total.cache_creation_input_tokens - counted.cache_creation_input_tokens),
+})
+
+export const isEmptyTokens = (tokens: TurnTokens): boolean => tokens.input_tokens + tokens.output_tokens + tokens.cache_read_input_tokens + tokens.cache_creation_input_tokens === 0
+
 export const tokensInOf = (usage: AgentUsage): number => usage.input + usage.cacheRead + usage.cacheWrite
 
 export const formatUsd = (usd: number): string => (usd > 0 && usd < 0.005 ? '<$0.01' : '$' + usd.toFixed(2))

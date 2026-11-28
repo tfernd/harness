@@ -1,12 +1,13 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, Timer, TurnUsage } from 'claude-code'
 
 import type { AgentState, AgentStore, Gauges, Range, Roster } from '../types'
 
+import { type TurnTokens, ZERO_TOKENS, addTokens, isEmptyTokens, remainderTokens } from './cost'
 import { type OpenCall, activityOf, withCall, withoutCall } from './calls'
 import { bandRefreshMs } from './desktop'
 import { EMPTY_GAUGES, isSameGauges, withCache, withCompaction, withTurn, withUsage } from './gauges'
-import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, lastEventAt, applyListing, MAIN_ID, endBackgroundTask, finishAgent, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
+import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, endRequest, lastEventAt, startRequest, applyListing, MAIN_ID, endBackgroundTask, finishAgent, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
 import { nextLeaveMs } from './layout'
 import { terminalSchemeOf, themeOf } from './format'
 import { TICK_MS, frameAt } from './paint'
@@ -66,6 +67,10 @@ type Runtime = {
   callSerial: number
   loadedAt: number | null
   pendingUsage: PendingUsage[]
+  steppedTokens: Map<string, TurnTokens>
+  pendingRequests: Map<string, number>
+  isRefreshingGauges: boolean
+  isGaugeRefreshQueued: boolean
 }
 
 const indexRows = (store: AgentStore | null): Rows => new Map([...(store?.main ? [store.main] : []), ...(store?.rows ?? [])].map(row => [row.id, row]))
@@ -85,6 +90,28 @@ const settlePendingUsage = async ($: EngineInterface, runtime: Runtime): Promise
     return result.store
   })
   runtime.pendingUsage = runtime.pendingUsage.filter(entry => !applied.includes(entry))
+}
+
+const settlePendingRequests = async ($: EngineInterface, runtime: Runtime): Promise<void> => {
+  const queued = [...runtime.pendingRequests]
+
+  if (queued.length === 0) {
+    return
+  }
+
+  await mutateAgents($, runtime, store => {
+    const known = queued.filter(([owner]) => store.rows.some(row => row.id === owner))
+
+    return known.reduce((current, [owner, startedAt]) => startRequest(current, { id: owner, now: startedAt }), store)
+  })
+
+  const written = runtime.store
+
+  for (const [owner, startedAt] of queued) {
+    if (written?.rows.some(row => row.id === owner) === true && runtime.pendingRequests.get(owner) === startedAt) {
+      runtime.pendingRequests.delete(owner)
+    }
+  }
 }
 
 const mutateAgents = async ($: EngineInterface, runtime: Runtime, change: (store: AgentStore, now: number) => AgentStore): Promise<void> => {
@@ -205,8 +232,64 @@ const reconcile = async ($: EngineInterface, runtime: Runtime): Promise<void> =>
     }
 
     await settlePendingUsage($, runtime)
+    await settlePendingRequests($, runtime)
   } finally {
     runtime.isReconciling = false
+  }
+}
+
+const refreshGauges = async ($: EngineInterface, runtime: Runtime): Promise<void> => {
+  if (runtime.isRefreshingGauges) {
+    runtime.isGaugeRefreshQueued = true
+
+    return
+  }
+
+  runtime.isRefreshingGauges = true
+
+  try {
+    do {
+      runtime.isGaugeRefreshQueued = false
+      const usage = await $.session.usage()
+      await writeGauges($, current => withUsage(current, usage))
+    } while (runtime.isGaugeRefreshQueued)
+  } finally {
+    runtime.isRefreshingGauges = false
+  }
+}
+
+const addOwnerUsage = async ($: EngineInterface, runtime: Runtime, input: { owner: string; tokens: TurnTokens; model: string }): Promise<void> => {
+  if (input.owner === MAIN_ID) {
+    await mutateAgents($, runtime, (store, now) => recordTurnUsage(store, { id: MAIN_ID, tokens: input.tokens, model: input.model, now }))
+
+    return
+  }
+
+  runtime.pendingUsage.push({ id: input.owner, tokens: input.tokens, model: input.model })
+  await settlePendingUsage($, runtime)
+}
+
+const steppedKeyOf = (owner: string, turnId: string): string => `${owner}:${turnId}`
+
+const noteStepUsage = async ($: EngineInterface, runtime: Runtime, input: { owner: string; turnId: string; usage: TurnUsage }): Promise<void> => {
+  const key = steppedKeyOf(input.owner, input.turnId)
+  runtime.steppedTokens.set(key, addTokens(runtime.steppedTokens.get(key) ?? ZERO_TOKENS, input.usage))
+  await addOwnerUsage($, runtime, { owner: input.owner, tokens: input.usage, model: input.usage.model })
+}
+
+const settleTurnUsage = async ($: EngineInterface, runtime: Runtime, input: { owner: string; turnId: string; usage: TurnUsage | undefined }): Promise<void> => {
+  const key = steppedKeyOf(input.owner, input.turnId)
+  const counted = runtime.steppedTokens.get(key) ?? ZERO_TOKENS
+  runtime.steppedTokens.delete(key)
+
+  if (input.usage === undefined) {
+    return
+  }
+
+  const rest = remainderTokens(input.usage, counted)
+
+  if (!isEmptyTokens(rest)) {
+    await addOwnerUsage($, runtime, { owner: input.owner, tokens: rest, model: input.usage.model })
   }
 }
 
@@ -288,6 +371,10 @@ export const register: Register = on => {
     isClearing: false,
     listedIds: new Set(),
     pendingUsage: [],
+    steppedTokens: new Map(),
+    pendingRequests: new Map(),
+    isRefreshingGauges: false,
+    isGaugeRefreshQueued: false,
     openCalls: new Map(),
     callSerial: 0,
     loadedAt: null,
@@ -319,6 +406,8 @@ export const register: Register = on => {
     }
 
     stopTimers(runtime)
+    runtime.steppedTokens.clear()
+    runtime.pendingRequests.clear()
     await mutateAgents($, runtime, (store, now) => closeOpen(store, now))
     await update($, turnStartedAt, () => null)
 
@@ -349,6 +438,7 @@ export const register: Register = on => {
     }
 
     await settlePendingUsage($, runtime)
+    await settlePendingRequests($, runtime)
 
     return result
   })
@@ -395,6 +485,34 @@ export const register: Register = on => {
     }
   })
 
+  on('turn.step', async function* ($, event, next) {
+    startClocks($, runtime)
+    const owner = event.agentId ?? MAIN_ID
+    void mutateAgents($, runtime, (store, now) => {
+      if (owner !== MAIN_ID && !store.rows.some(row => row.id === owner)) {
+        runtime.pendingRequests.set(owner, now)
+      }
+
+      return startRequest(store, { id: owner, now })
+    }).catch(cause => reportFailure($, 'request start', cause))
+
+    try {
+      const result = yield* next(event)
+
+      if (result.usage !== null) {
+        const usage = result.usage
+        void noteStepUsage($, runtime, { owner, turnId: event.turnId, usage }).catch(cause => reportFailure($, 'step usage', cause))
+      }
+
+      void refreshGauges($, runtime).catch(cause => reportFailure($, 'gauges', cause))
+
+      return result
+    } finally {
+      runtime.pendingRequests.delete(owner)
+      void mutateAgents($, runtime, store => endRequest(store, owner)).catch(cause => reportFailure($, 'request end', cause))
+    }
+  })
+
   on('turn.complete', async ($, event, next) => {
     startClocks($, runtime)
 
@@ -405,19 +523,15 @@ export const register: Register = on => {
       const calledAt = await $.clock.now()
       await writeGauges($, current => withTurn(usage === undefined ? current : withCache(current, usage, calledAt)))
 
-      if (usage !== undefined) {
-        await mutateAgents($, runtime, (store, now) => recordTurnUsage(store, { id: MAIN_ID, tokens: usage, model: usage.model, now }))
-      }
+      await mutateAgents($, runtime, store => endRequest(store, MAIN_ID))
+      await settleTurnUsage($, runtime, { owner: MAIN_ID, turnId: event.turnId, usage })
     } else {
       const agentId = event.agentId
       const usage = event.usage
       const state = event.reason === 'answer' ? 'done' : 'failed'
       const reason = FAIL_REASON_WORD[event.reason]
 
-      if (usage !== undefined) {
-        runtime.pendingUsage.push({ id: agentId, tokens: usage, model: usage.model })
-        await settlePendingUsage($, runtime)
-      }
+      await settleTurnUsage($, runtime, { owner: agentId, turnId: event.turnId, usage })
 
       await mutateAgents($, runtime, (store, now) => finishAgent(store, { id: agentId, state, now, ...(reason === undefined ? {} : { reason }) }))
     }
