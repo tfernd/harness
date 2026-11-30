@@ -129,4 +129,5 @@ Feedback in the same turn and act on them then; nothing waits for later. A hook 
   delete is the owner's to run) or a change of direction or format; decide any other choice and state its cost in one
   line.
 - Ask what must be true of the product, never which tests to use.
+- After a big job, a checkpoint or a many-part explanation, put one picture before the text status (`harness:visuals`).
 - Settings files are written as a proposal in `/tmp/harness/<project>/`; the owner applies them.

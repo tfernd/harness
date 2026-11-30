@@ -189,7 +189,7 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
         elif missing:
             hard.append(
                 f'the turn ran agents or edited files ({calls} calls), so the closing message needs the job status, as '
-                f'"## NAME" lines: {"; ".join(missing)}'
+                f'"## NAME" lines: {"; ".join(missing)}; open it with one picture (harness:visuals)'
             )
         if not is_deferred:
             soft += check_agents(message, [*read_lines(carried_path), *call_lines])

@@ -123,6 +123,7 @@ commands to find false refusals.
 | Run the job | `orchestrator`, `workflows`, `init` | How the main session works, picks a model per role, accepts a unit, picks a job shape, builds visual work mock-first, sets a project up |
 | Think | `evidence`, `spec` | Settling facts and writing a spec |
 | Build | `code-python`, `code-js`, `code-html-css`, `code-shell`, `code-terraform`, `code-sql`, `code-yaml`, `code-make`, `code-tensor`, `code`, `git`, `design` | Style rules loaded before touching those files, comments, names and refactoring in any language, commits and releases, visual design |
+| Show | `visuals` | The one picture before a closing status: which form fits the content and how to draw it |
 | Tools | `aws-cli`, `snowflake-cli` | Running those command-line tools safely: what reads, what writes, what to ask first |
 | Check | `testing`, `review` | Writing tests that can fail, reviewing a unit, finding a bug's cause, sweeping a whole repo against itself |
 | Report | `report`, `authoring` | How agents report, and writing a hook, skill or agent |
