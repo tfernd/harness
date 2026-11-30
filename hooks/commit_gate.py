@@ -51,6 +51,7 @@ LOOKALIKES = str.maketrans(dict(zip(
 TRAILER_EQUALS = re.compile(r"^([A-Za-z][A-Za-z-]*)[ \t]*=")
 CALL = re.compile(r"\b(git\b[^\n]*?\b(commit|tag|merge)|gh\s+pr\s+(create|edit|comment)|gh\s+api)\b")
 CALL_END = re.compile(r"\n|;|&&|\|\|")
+FILE_HEREDOC_LINE = re.compile(r"[ \t]*cat[ \t]*>[ \t]*([^\s;&|<>'\"$`\\]+)[ \t]*<<[ \t]*'\w+'[ \t]*")
 HEREDOC_OPERATOR = re.compile(r"(?<!<)<<(?!<)-?[ \t]*['\"]?(\w+)['\"]?")
 SHELL_VALUE_START = re.compile(r"[\"']|(?:^|(?<=[\s;&|(]))[A-Za-z_][A-Za-z0-9_]*=")
 ATTRIBUTION_ONLY = frozenset({"tag", "merge", "commit-tree"})
@@ -238,6 +239,23 @@ def read_message(values: list[str], command: str, /) -> str | None:
     return "\n\n".join(values)
 
 
+def read_written_heredoc(name: str, path: str, call: Call, command: str, /) -> str | None:
+
+    if not os.path.isabs(name) or call.written.count(os.path.realpath(path)) != 1:
+        return None
+    tail_start = get_tail_start(command)
+    bodies: list[str] = []
+    for heredoc in find_heredocs(command):
+        line_start = command.rfind("\n", 0, heredoc.position) + 1
+        line_end = command.find("\n", heredoc.position)
+        line = command[line_start : line_end if line_end >= 0 else len(command)]
+        writer = FILE_HEREDOC_LINE.fullmatch(line)
+        if heredoc.position < tail_start and writer is not None and writer.group(1) == name:
+            bodies.append(heredoc.body)
+
+    return bodies[0] if len(bodies) == 1 else None
+
+
 def get_file_path(name: str, call: Call, /) -> str | None:
 
     if os.path.isabs(name):
@@ -265,7 +283,10 @@ def read_file(name: str, call: Call, command: str, /) -> tuple[str | None, str]:
     if path is None:
         return None, f"`{name}` is relative to a folder the command moves to unseen"
     if os.path.realpath(path) in call.written:
-        return None, f"`{name}` is written by the same command"
+        body = read_written_heredoc(name, path, call, command)
+        if body is not None:
+            return body, ""
+        return None, f"`{name}` is written by the same command, and the hook reads the message before the command runs: write the file in one call and commit in the next, or feed the heredoc to the commit itself with `git commit -F - <<'EOF'`"
     try:
         with open(path, errors="replace") as file:
             return file.read(), ""
@@ -421,7 +442,7 @@ def check_commit(arguments: list[str], call: Call, command: str, /) -> list[str]
     else:
         problems = [
             f"the message cannot be read from the command ({why}): write it to a file in an earlier call and pass it with "
-            "`-F <file>`, or give it in a quoted heredoc"
+            "`-F <file>` (a file this same command writes is not read: the hook reads before the command runs), or feed a quoted heredoc to the commit itself: `git commit -F - <<'EOF'`"
         ]
         problems += check_shell_text(get_text_up_to_call(command))
     problems += check_attribution(get_trailers(parsed.values.get("--trailer", [])))

@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 from progress import get_agent_path
 from common import HANDBACK_TOOL, PLUGIN_PREFIX, data_folder, find_project, get_fenced_indices, get_unfenced_lines, has_pending_job_of_agent, is_foreground_agent, write_atomic
-from report_store import add_note, save_report
+from report_store import add_note, has_saved_report, save_report
 
 ORDER = ("Answer", "Not proven", "Problems", "Next time", "Open", "Feedback", "Verdict")
 REQUIRED = ("Answer", "Not proven", "Verdict")
@@ -210,9 +210,17 @@ def wait_for_report(event: dict, path: str, kept: Kept | None, /) -> list[dict]:
     return blocks
 
 
+def save_accepted_report(event: dict, report: str, /) -> str:
+
+    if check_report(report) and has_saved_report(event):
+        return ""
+
+    return save_report(event, report)
+
+
 def accept_handback(event: dict, report: str, /) -> int:
 
-    saved_line = save_report(event, report)
+    saved_line = save_accepted_report(event, report)
     if saved_line:
         add_note(event, saved_line)
         updated = {**event["tool_input"], "message": f"{report}\n\n{saved_line}"}
@@ -223,7 +231,7 @@ def accept_handback(event: dict, report: str, /) -> int:
 
 def accept_stop(event: dict, report: str, /) -> dict:
 
-    saved_line = save_report(event, report)
+    saved_line = save_accepted_report(event, report)
     if saved_line:
         add_note(event, saved_line)
 

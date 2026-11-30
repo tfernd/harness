@@ -58,17 +58,39 @@ def create_unique(folder: Path, stem: str, /) -> tuple[Path, int]:
             suffix += 1
 
 
+def strip_saved_line(report: str, /) -> str:
+
+    kept = [line for line in report.rstrip().splitlines() if not line.startswith(SAVED_LINE_PREFIX)]
+
+    return "\n".join(kept).rstrip()
+
+
+def has_saved_report(event: dict, /) -> bool:
+
+    return get_saved_marker(event).is_file()
+
+
+def is_saved_text(marker: Path, report: str, /) -> bool:
+
+    try:
+        return strip_saved_line(Path(marker.read_text()).read_text()) == strip_saved_line(report)
+    except OSError:
+        return False
+
+
 def save_report(event: dict, report: str, /) -> str:
 
     try:
         marker = get_saved_marker(event)
-        if marker.is_file():
+        has_saved = marker.is_file()
+        if has_saved and is_saved_text(marker, report):
             return ""
         root, _ = find_project(event.get("cwd") or os.getcwd())
         folder = ensure_state_folder(root) / "reports"
         folder.mkdir(parents=True, exist_ok=True)
         role = str(event.get("agent_type") or "agent").removeprefix(PLUGIN_PREFIX)
-        stem = f"{datetime.now().strftime('%Y-%m-%d-%H%M')}-{role}-{get_slug(event)}"
+        followup = "-followup" if has_saved else ""
+        stem = f"{datetime.now().strftime('%Y-%m-%d-%H%M')}-{role}-{get_slug(event)}{followup}"
         path, descriptor = create_unique(folder, stem)
         with os.fdopen(descriptor, "w") as file:
             file.write(report)

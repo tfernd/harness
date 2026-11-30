@@ -1551,7 +1551,8 @@ def get_pattern_globs(command: Command, /) -> list[str]:
     patterns: list[str] = []
     for index, word in enumerate(command.arguments):
         is_pattern = index > 0 and command.arguments[index - 1].text in pattern_options
-        if word.is_glob and (is_pattern or word.text.startswith("-")):
+        is_after_separator = any(earlier.text == "--" for earlier in command.arguments[:index])
+        if word.is_glob and (is_pattern or (word.text.startswith("-") and not is_after_separator)):
             patterns.append(word.text)
 
     return patterns

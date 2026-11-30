@@ -64,8 +64,8 @@ trailer, `--trailer` or `--author` whose name is an AI tool or model (`Jean-Clau
 - A force push is never made, by any agent, whoever asks: `--force`, `--force-with-lease`, `--force-if-includes`, `--mirror`, `--delete` and `--prune` on a push are refused. Pushed history changes only by the safe paths under "Pushed history".
 - A history rewrite is the owner's path, not an agent's: it runs in a mirror clone first, and each branch's trees are compared before and after; the working repo moves only once the push is done.
 - Commit on a branch when the project uses them; don't commit to the default branch unasked.
-- Pass a long message with `-F` from a file in `/tmp/harness/<project>/` written in an earlier call, or with a quoted heredoc. The hook
-  refuses a message it cannot read: an editor, a variable or `$(...)`, or a file the same command writes.
+- Pass a long message with `-F` from a file in `/tmp/harness/<project>/` written in an earlier call, or feed a quoted heredoc to the commit itself: `git commit -F - <<'EOF'`. The hook reads the message before the command runs, so
+  it refuses what it cannot read: an editor, a variable or `$(...)`, or a file the same command writes, unless one plain `cat > /abs/FILE <<'EOF'` heredoc is the only writer of an absolute path.
 - After the commit, `git show --stat HEAD` must list the expected paths.
 
 ## Pushed history

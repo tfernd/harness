@@ -183,7 +183,6 @@ def ensure_state_folder(root: Path, /) -> Path:
 REFUSAL_LOG_NAME = "refusals.jsonl"
 REFUSAL_LOG_MAX_BYTES = 1_000_000
 UNLOGGED_RULES = frozenset({"secret", "installer"})
-REFUSAL_TEXT_CHARS = 160
 
 
 def trim_refusal_log(path: Path, /) -> None:
@@ -211,7 +210,7 @@ def append_refusal_log(event: dict, rules: list[str], /) -> None:
         root = find_project(str(event.get("cwd") or os.getcwd())).root
         folder = ensure_state_folder(root)
         role = "sub-agent" if event.get("agent_id") else "main"
-        lines = "".join(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "rule": rule, "role": role, "text": text[:REFUSAL_TEXT_CHARS]}) + "\n" for rule in logged)
+        lines = "".join(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "rule": rule, "role": role, "text": text}) + "\n" for rule in logged)
         trim_refusal_log(folder / REFUSAL_LOG_NAME)
         descriptor = os.open(folder / REFUSAL_LOG_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:

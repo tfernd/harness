@@ -226,7 +226,7 @@ GUARD_CASES = (
     bash("refusal log: a secret refusal is not logged", "cat server.pem", True, "secret", not_wrote=("state/harness/project/refusals.jsonl", '"rule": "secret"')),
     bash("refusal log: a file past 1 MB keeps its last half", "rm a", True, wrote=("state/harness/project/refusals.jsonl", '"rule": "delete"'), not_wrote=("state/harness/project/refusals.jsonl", "FIRSTLINE"), files=(("state/harness/project/refusals.jsonl", "FIRSTLINE\n" + "x" * 99 + "\n" * 1 + ("y" * 99 + "\n") * 11000),)),
     bash("refusal log: a passing call writes no line", "echo hi", False, not_wrote=("state/harness/project/refusals.jsonl", "rule")),
-    bash("refusal log: a command is cut to 160 characters", "rm " + "y" * 200, True, not_wrote=("state/harness/project/refusals.jsonl", "y" * 161)),
+    bash("refusal log: a long command is logged whole", "rm " + "y" * 400, True, wrote=("state/harness/project/refusals.jsonl", "y" * 400)),
     bash("refusal log: an unwritable state folder lets the refusal stand", "rm a", True, "(rule: delete)", files=(("state/harness/project", "in the way"),)),
     bash("a bare uv run does not crash", "uv run", False),
     bash("a bare tar does not crash", "tar", False),
@@ -347,6 +347,7 @@ GUARD_CASES = (
     bash("rm with the scratch folder turned off is refused", "rm __scratch__/x.txt", True, DELETE, config={"guard": {"scratch": ""}}),
     bash("a guard key that is null drops no rule", "git push --force origin main", True, "rewrites history", config={"guard": None}),
     bash("a glob that matches a file is allowed", "wc -l *.py", False, files=(("a.py", ""),)),
+    bash("a glob after a bare -- is an operand and stays unquoted", "wc -l -- -dir/x/*.py", False, files=(("-dir/x/a.py", ""),), is_unchanged=True),
     bash("a loop over a glob that matches is allowed", "for name in *.py; do echo $name; done", False, files=(("a.py", ""),)),
     bash("a glob that matches beside one that does not is refused", "ls *.py *.nothing", True, GLOB, files=(("a.py", ""),)),
     bash("a glob is matched from the folder a cd reaches", "cd sub && ls *.py", True, GLOB, files=(("a.py", ""), ("sub/b.txt", ""))),
@@ -1461,6 +1462,9 @@ GATE_CASES = (
     handback("a taken report name gets a suffix", make_report(), False, "fix-the-gate-2.md", files=(SAVED_META,), git=(TAKE_NAMES,), wrote=("state/harness/project/reports/*-worker-fix-the-gate-2.md", "## Verdict")),
     handback("a taken report name is not overwritten", make_report(), False, files=(SAVED_META,), git=(TAKE_NAMES,), wrote=(SAVED_REPORT, "earlier")),
     handback("a handback with no description is named by the agent id", make_report(), False, "-worker-a1.md"),
+    handback("a second different handback gets its own followup file", answer_report("Second change."), False, "-followup.md", files=(SAVED_META,), before=((("report_gate.py", "handback"), handback_event(make_report())),), wrote=("state/harness/project/reports/*-worker-fix-the-gate-followup.md", "Second change.")),
+    handback("a second handback keeps the first report's file", answer_report("Second change."), False, files=(SAVED_META,), before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=(SAVED_REPORT, "Second change.")),
+    handback("an identical resend saves nothing new", make_report(), False, lacks="Saved report", files=(SAVED_META,), before=((("report_gate.py", "handback"), handback_event(make_report())),)),
     handback("a write failure lets the handback run", make_report(), False, lacks="Saved report", files=(("state/harness/project/reports", "in the way"),)),
     handback("a generic agent's handback is not saved", make_report(), False, lacks="Saved report", agent_type="Explore"),
     gate(
@@ -1517,6 +1521,10 @@ GATE_CASES = (
 GATE_SAVE_CASES = (
     gate("a passing stop is saved", stop_event(make_report()), False, "Saved report: ", wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
     gate("a bad stop that is not sent back again is saved", stop_event(make_report(skip="Not proven")), False, "Saved report: ", files=((SEND_BACK_COUNT, "3"),), wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
+    gate("a different well-formed stop after a handback is saved as a followup", stop_event(answer_report("Closing chatter.")), False, "Saved report: ", before=((("report_gate.py", "handback"), handback_event(make_report())),), wrote=("state/harness/project/reports/*-worker-a1-followup.md", "Closing chatter.")),
+    gate("a stop repeating the handback saves nothing", stop_event(make_report()), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
+    gate("a stop repeating the handback with the saved line and trailing blanks saves nothing", stop_event(make_report() + "\n\nSaved report: /x/y.md\n\n"), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
+    gate("a bad stop at the send-back limit adds no followup once a report is saved", stop_event(make_report(skip="Not proven")), False, lacks="Saved report: ", files=((SEND_BACK_COUNT, "3"),), before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
     gate("a stop that is sent back is not saved", stop_event(make_report(skip="Not proven")), True, not_wrote=("state/harness/project/reports/*-worker-a1.md", "##")),
     Case("the main session's next call is told where the stop's report is saved", ("progress.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {}}, False, config={}, context="Saved report: ", before=((("report_gate.py",), stop_event(make_report())),)),
 )
@@ -2263,6 +2271,11 @@ COMMIT_CASES = (
     commit("a message in a variable is refused", "M='feat: add y'; git commit -m \"$M\"", True, "-F <file>"),
     commit("a substitution with no heredoc is refused", "git commit -m \"$(printf 'feat: add y')\"", True, "-F <file>"),
     commit("a message file written by the same command is refused", "printf 'feat: add y\\n\\n* did it\\n' > m.txt; git commit -F m.txt", True, "written by the same command"),
+    commit("a message file written by one plain heredoc is read", f"cat > /tmp/harness/m.txt <<'EOF'\n{GOOD_MESSAGE}\nEOF\ngit commit -F /tmp/harness/m.txt", False),
+    commit("a message file written by one plain heredoc is checked", "cat > /tmp/harness/m.txt <<'EOF'\nadd y\nEOF\ngit commit -F /tmp/harness/m.txt", True, "not `type(scope)"),
+    commit("a heredoc file with a second writer is refused", f"cat > /tmp/harness/m.txt <<'EOF'\n{GOOD_MESSAGE}\nEOF\necho x >> /tmp/harness/m.txt\ngit commit -F /tmp/harness/m.txt", True, "written by the same command"),
+    commit("an unquoted heredoc file is refused", f"cat > /tmp/harness/m.txt <<EOF\n{GOOD_MESSAGE}\nEOF\ngit commit -F /tmp/harness/m.txt", True, "written by the same command"),
+    commit("a heredoc file with a relative path is refused", f"cat > m.txt <<'EOF'\n{GOOD_MESSAGE}\nEOF\ngit commit -F m.txt", True, "git commit -F - <<'EOF'"),
     commit("stdin with no heredoc is refused", "git commit -F -", True, "reads stdin"),
     commit("a heredoc on stdin is read", "git commit -F - <<'EOF'\nfeat: add y\n\n* did it\nEOF", False),
     commit("a reused message is refused", "git commit -C HEAD", True, "reuses"),
@@ -2578,6 +2591,7 @@ PIPEFAIL_CASES = (
 )
 KILL_REFUSED = (
     "pkill -f cat",
+    "pkill -f '[u]sr/bin'",
     "pkill cat",
     "pkill -9 cat",
     "pkill -9f cat",
