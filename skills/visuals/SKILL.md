@@ -1,57 +1,57 @@
 ---
 name: visuals
-description: When the main session shows the owner one picture before the text status, which form fits the content, and how to draw it with the tools at hand (widget, chart, or terminal text). Load before a closing status after a big job, a checkpoint, or an explanation of many related parts or numbers.
+description: How the main session shows an owner who thinks visually the point of complex or big work in a picture before the text - Markdown forms by default, a 2D widget picture when the content needs two dimensions. Load before a closing status after a big job, a checkpoint, a comparison of numbers, or an explanation of many related parts.
 ---
 
 # Visuals
 
-One picture first, then the text status in full. The picture is extra; it replaces no heading. Design rules: `harness:design`.
+The session still writes its full text: that is its own context and thinking. The visual comes first so the owner digests the point before reading it. It replaces no heading. Design rules: `harness:design`.
 
-## When
+## Which level
 
-- Yes: a closing status after a big job (several agents or units); a checkpoint; an explanation with more than three related parts, a comparison of numbers, a cause and effect, a before and after.
-- No: a quick answer, a single fact, a progress note, a turn with nothing new, content one sentence carries.
-- At most one per turn unless the owner asks.
+The content decides, never a count of items or turns.
 
-## Which picture
-
-Pick the form from the question it answers, and write that question as the title.
-
-| Shape of the content | Form |
-|---|---|
-| Progress of many items | Status board: a card or row per item, coloured mark plus word |
-| Before and after, who wins | Paired bars |
-| Parts of a whole | One stacked bar |
-| Change over time | Line |
-| Cause, flow, who calls whom | Boxes joined by labelled lines |
-| Ranking of findings | Table with severity mark and a small bar |
-| Time spent | Timeline bars |
-| A decision for the owner | Side-by-side option cards with cost |
-
-## How
-
-By the tools the session lists, first match:
-
-1. An inline widget tool (desktop app): load its guidance tool first, as its description says.
-2. A chart tool, for plain numbers.
-3. Terminal text: a Markdown table with bold and a mark (🟢 🟡 🔴 ⚪, the word beside it); bars from block characters (`████░░░░ 40%`); boxes and arrows in a fenced block.
+| Level | When | How |
+|---|---|---|
+| Markdown visual (default) | The message reports several items, compares numbers, shows progress or a short cause | A form from the table below, in the message |
+| 2D picture | The thing needs two dimensions or would be cramped as text: lanes over time, a branching trace with more than one path that matters, many parts calling each other, a real trend or scatter, a layout, the end of a big job with many different things | The inline widget tool when the session lists one; load its guidance first. In a terminal with no widget: the best Markdown form, plus an offer to make a page |
+| Neither | A quick answer, one fact, a progress note | Text only |
 
 A published page only when the owner asks or others will read it.
 
-## Style
+## Which Markdown form
 
-- A headline in plain words that says the answer.
-- About 7 items at most; fold or count the rest.
-- Colour means one thing (done, partial, blocked, waiting) and never stands alone.
-- One bold number per item; short labels, no paragraph inside.
-- The owner's decision is marked so the eye lands there first.
-- Readable in light and dark.
-- Numbers come only from this run's output; nothing invented. The unproven is drawn as unproven (dashed, or the word).
+Each form, with its worked example, is in `references/forms.md`; open it before drawing one.
+
+| Form | When |
+|---|---|
+| Status table | Many items with a state, the owner's rows first |
+| Size squares | Counts or sizes with a judgement; before and after |
+| Solid bars | Shares or percentages |
+| Dot ratings | How sure, or a small score |
+| Red/green ledger | Better and worse side by side |
+| Spread | Runs per case that vary, on a shared axis |
+| Slider against a goal | Progress to a target |
+| Ribbon | Parts of one whole |
+| Metro line | A job as a route: where it is |
+| Domino | Cause to effect, each step moving a number |
+| Thick path | A short decision with one path taken; more goes to 2D |
+
+Combine forms in one table where each column earns its place.
+
+## Rules
+
+- A title in plain words that says the answer.
+- Colour never stands alone: a word or number sits beside it.
+- Numbers come only from this run; a judgement is labelled as judgement; the unproven is said.
+- Name cases by what they are, never by bare letters.
+- Not used: shade heatmaps, letter-box or decorative emoji, ▶/▷ option tables, fancy letter alphabets, braille, combining marks (they break copy, search or readers).
+- Squares are double width in a fence: put them last on a line, or outside the fence.
 
 ## Order in the message
 
-Picture, then the status headings (`harness:orchestrator`, "The closing status").
+Visual, then the status headings (`harness:orchestrator`, "The closing status").
 
 ## What no tool checks
 
-Whether the picture was worth it: would the owner have got the point as fast from the first sentence?
+Whether the visual was worth it: would the owner have got the point as fast from the first sentence? And whether the form fits the content or only decorates it.

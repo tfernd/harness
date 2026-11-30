@@ -20,8 +20,8 @@ The Stop hook (`hooks/turn.py`) asks for it at the end of a turn that ran severa
 agent is still running. Never write it before the hook asks: a turn that ends while agents run gets a progress note of
 a few lines, and a quick answer gets nothing.
 
-One picture comes first (`harness:visuals`); it replaces no heading. Then short lines, no tables (the rule is for these text headings only), under these `##` headings in this order. The hook holds the turn for the required ones and
-notes an agent missing from `## Agents`.
+One visual comes first, Markdown or a 2D picture (`harness:visuals`); it replaces no heading. Then short lines, no tables (the rule is for these text
+headings only), under these `##` headings in this order. The hook holds the turn for the required ones and notes an agent missing from `## Agents`.
 
 | Heading | When | Holds |
 |---|---|---|
