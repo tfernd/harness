@@ -68,6 +68,13 @@ gap in a brief is fixed in the brief, never by a bigger model. Step back down af
 A brief states the outcome and the judge, not how to build it. The role's own file and skills already say how the
 agent reads, edits, checks and reports, so a brief repeats none of that. One spawn, one question or one change.
 
+The Goal's wording sets how much the agent thinks, so word it for the job, and never give a token, turn or time limit.
+Open building work: ambitious about the result (the best version of the thing) and naming everything that matters,
+cost included ("as few parts as that takes"), since an agent buys what the goal names with whatever it leaves out; ask
+for a rough working version first, then improvement on it. A small closed job: plain wording. Never timid wording
+("just try", "if you can") and never praise of the agent. "It cannot be done, because ..." and "the evidence does not
+show it" are valid results, and the Goal says so.
+
 ```
 Role:   the role, and any change to it (a model step, a lens) with its why
 Goal:   the outcome in one sentence, with the why
