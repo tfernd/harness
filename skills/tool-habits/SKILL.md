@@ -78,6 +78,7 @@ call needs the previous result, and run a long check in the background.
   background; the report gate does not ask a sub-agent for its report while its job runs. A sub-agent started in the
   foreground (a Workflow agent too) ends when it ends its turn, and its job dies with it: it waits with one bounded foreground loop on a done
   file or `tail --pid`, never by ending its turn (the guard lets its waits through).
+- A job that never exits by itself (a server, a watcher) sends no notice: go on with the work and stop it with TaskStop before reporting.
 - Claude Code moves a foreground Bash call to the background at its own timeout (120 s by default), and after 180 s at the latest in a session with a longer timeout, so a foreground wait loop never reaches its
   bound; you are cut and wait again. Never `sleep N; <read>`.
 - Never detach a job with `&`, `nohup`, `setsid` or `disown`: the tracked task is then the wrapper and its notification fires early. Run the job itself with `run_in_background: true`; the guard refuses a detach.

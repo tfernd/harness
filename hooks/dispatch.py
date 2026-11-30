@@ -136,7 +136,8 @@ def main() -> int:
             continue
         result = run_script(script, argument, raw)
         if result.code == BLOCKING_CODE:
-            print("".join(errors) + result.stderr, end="", file=sys.stderr)
+            collected = [*merged.contexts, *merged.messages, *merged.plain]
+            print("".join(errors) + result.stderr + "".join(f"{text}\n" for text in collected), end="", file=sys.stderr)
             return BLOCKING_CODE
         if result.code != 0 and result.stderr:
             errors.append(result.stderr)

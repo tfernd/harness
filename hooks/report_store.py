@@ -138,9 +138,11 @@ def add_note(event: dict, line: str, /) -> None:
 def take_notes(event: dict, /) -> str:
 
     path = get_notes_path(event)
+    taken = path.with_name(f".{path.name}.{os.getpid()}.taken")
     try:
-        text = path.read_text()
-        path.write_text("")
+        os.replace(path, taken)
+        text = taken.read_text()
+        taken.unlink(missing_ok=True)
     except OSError:
         return ""
 

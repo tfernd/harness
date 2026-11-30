@@ -72,7 +72,7 @@ agent reads, edits, checks and reports, so a brief repeats none of that. One spa
 Role:   the role, and any change to it (a model step, a lens) with its why
 Goal:   the outcome in one sentence, with the why
 Input:  the files the job writes, and the paths worth reading first; never pasted code
-Judge:  `main session` by default: the worker writes the unit and runs nothing. A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters
+Judge:  `main session` by default: the worker writes the unit and runs nothing. A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters. The project's `AGENTS.md` wins when it says what a worker runs
 Tree:   only when others edit the tree: the base commit and their folders
 Runs:   only when something is off limits: what the agent may not run or reach
 ```

@@ -77,6 +77,13 @@ def merge_reports(previous: str, new: str, /) -> str:
     return "\n".join([*preamble, *(line for _, lines in merged for line in lines)])
 
 
+def drop_unknown_sections(report: str, /) -> str:
+
+    preamble, sections = split_report(report)
+
+    return "\n".join([*preamble, *(line for heading, lines in sections if heading in ORDER for line in lines)])
+
+
 def get_headings(report: str, /) -> list[str]:
 
     return [line[3:].strip() for line in get_unfenced_lines(report) if line.startswith("## ")]
@@ -285,6 +292,8 @@ def main() -> int:
     blocks = wait_for_report(event, path, kept) if os.path.isfile(path) else []
     sent = get_report(event, blocks, is_resend=kept is not None)
     report = merge_reports(kept.merged, sent) if kept and sent else (kept.merged if kept else sent)
+    if kept and sent == kept.raw:
+        report = drop_unknown_sections(report)
     problems = check_report(report)
     if not problems:
         finish(event)
