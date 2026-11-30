@@ -70,12 +70,25 @@ def has_saved_report(event: dict, /) -> bool:
     return get_saved_marker(event).is_file()
 
 
-def is_saved_text(marker: Path, report: str, /) -> bool:
+def get_saved_paths(marker: Path, /) -> list[Path]:
 
     try:
-        return strip_saved_line(Path(marker.read_text()).read_text()) == strip_saved_line(report)
+        return [Path(line) for line in marker.read_text().splitlines() if line.strip()]
     except OSError:
-        return False
+        return []
+
+
+def is_saved_text(marker: Path, report: str, /) -> bool:
+
+    wanted = strip_saved_line(report)
+    for path in get_saved_paths(marker):
+        try:
+            if strip_saved_line(path.read_text()) == wanted:
+                return True
+        except OSError:
+            continue
+
+    return False
 
 
 def save_report(event: dict, report: str, /) -> str:
@@ -95,7 +108,8 @@ def save_report(event: dict, report: str, /) -> str:
         with os.fdopen(descriptor, "w") as file:
             file.write(report)
         marker.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(marker, str(path))
+        saved_lines = [str(saved) for saved in get_saved_paths(marker)]
+        write_atomic(marker, "\n".join([*saved_lines, str(path)]) + "\n")
 
         return f"{SAVED_LINE_PREFIX}{path}"
     except OSError:
