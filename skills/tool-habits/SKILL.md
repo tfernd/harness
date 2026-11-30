@@ -30,17 +30,16 @@ call needs the previous result, and run a long check in the background.
 
 - One exact change: the Edit tool. A new file: the Write tool. Several changes: one script that asserts each target
   occurs once, so a missing text fails loudly and never edits nothing in silence. Join steps with `&&`, never `;`.
-- Probe only an assumption that would waste the unit if wrong (a library call never run here, a data format, a tool's
-  output), one smallest command each. What you read in the source needs none.
+- Probe what reading cannot settle (a library call never run here, a data format, a tool's output) with the smallest
+  command that settles it, never the same probe again with no change between. What you read in the source needs none.
 - Write the whole unit with no test, linter, formatter or type check between edits; an edit script ends in `git diff --stat`.
-- At the seam (every file the brief names is written) a sub-agent runs the commands its brief's Judge names, once, plus
-  the formatter on its own files only when the Judge or `AGENTS.md` asks for it. The default Judge is `main session`,
-  and so is none: it runs nothing and says "nothing ran" in its report. A main session working alone edits now and runs
+- What a sub-agent runs: it may probe, experiment and iterate with short runs, its own small checks included, and says what it probed (or "nothing ran"). Long or heavy runs (full suites, gates, builds, benchmarks) are the main session's, in the background, once per batch. At the seam (every file the brief names is written) it runs the commands its brief's Judge names, once, plus
+  the formatter on its own files only when the Judge or `AGENTS.md` asks for it. The default Judge is `main session`: the main session decides done by its own run. A main session working alone edits now and runs
   the project's own gates once, later, at a checkpoint, even after one fails, output to a file
   (recipe: the batch). `AGENTS.md` wins over this skill when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one. A check
   that cannot run for want of a tool is said, not skipped.
-- A sub-agent fixes every failure of that run in one pass, runs the batch once more and reports what stands (`partial` with the failing cause when still red); no further run. The main session's checkpoint limit is in `harness:orchestrator`. One extra seam
-  only where a later file depends on an earlier file's behaviour, not its signature. A heavy run (a full suite, a benchmark, a long build) is the main session's checkpoint, never a worker's check of its work; one that is the job itself runs once, in the
+- A sub-agent fixes every failure of that run in one pass, runs the batch once more and reports what stands (`partial` with the failing cause when still red). A worker does not loop: when the same check fails again with no new fact, it reports what stands and the cause. The main session's checkpoint limit is in `harness:orchestrator`. One extra seam
+  only where a later file depends on an earlier file's behaviour, not its signature. A heavy run that is the job itself runs once, in the
   background.
 - The project's Python runs through `uv run python`, its linter through `uvx ruff` when `ruff` is not on PATH.
   One-off Python in a tool call takes no PEP 723 header and no dependencies: `python3 -` and the standard library.

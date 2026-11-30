@@ -11,7 +11,7 @@ How every agent works here. What we build and what is open is in <plan file>. Th
 
 ## 3. Writing code
 - Before touching a file, load the skill for its kind (`harness:code` lists them); a hook hands you its text on your first edit if you have not.
-- A worker runs no lint, format, type check or test unless its brief's Judge names one; the main session runs the project's checks once at a checkpoint (`harness:orchestrator`).
+- A worker runs no lint, format, type check or test between edits and no heavy run; it may probe with short runs and says what it probed. The main session runs the project's checks once at a checkpoint (`harness:orchestrator`).
 - Checks, cited by name: the check gate `<command>`; the full gate `<command>`.
 - A bug fix starts with a test that fails for the reported cause (`harness:workflows`).
 - A failure in a file outside the files the brief names is another agent's unfinished work: report it, never fix it.

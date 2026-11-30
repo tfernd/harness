@@ -80,7 +80,7 @@ show it" are valid results, and the Goal says so.
 Role:   the role, and any change to it (a model step, a lens) with its why
 Goal:   the outcome in one sentence, with the why
 Input:  the files the job writes, and the paths worth reading first; never pasted code
-Judge:  always present; `main session` by default (the worker writes the unit and runs nothing, and a brief with no Judge line is read so). A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters. The project's `AGENTS.md` wins when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one
+Judge:  always present; `main session` by default (the main session decides done by its own run; the worker still may probe and says what it probed, and a brief with no Judge line is read so). A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters. The project's `AGENTS.md` wins when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one
 Tree:   only when others edit the tree: the base commit and their folders
 Runs:   only when something is off limits: what the agent may not run or reach
 ```
@@ -99,8 +99,8 @@ The sender's checks before a brief goes out: `references/brief-checks.md`.
   still run. Order the plan so one slow agent blocks as little as possible. When one agent is the only thing the plan
   waits on, ask it (SendMessage) to report what stands and brief the rest as fresh smaller units.
 - Heavy jobs (GPU work, renders, full test suites, builds) share the owner's machine: the main session runs them, one at
-  a time, at the checkpoint, and a worker starts none to check its work. The exception is a heavy run that is the job
-  itself: it goes in the background. Runs that share one lock are the main session's, so agents never queue on it. A project's
+  a time, at the checkpoint, and a worker starts none to check its work (short runs of its own are its call, `harness:tool-habits`). The exception is a heavy run that is the job
+  itself: it goes in the background. Runs that share one lock are the main session's unless short, so agents never queue on it. A project's
   `AGENTS.md` may say how many run at once. Light read-only agents do not count.
 - Never stop an agent for the time it has taken: a slow machine or a long test is no fault of the agent. Stop one only
   when it is stuck: its transcript gains nothing between two looks, or it repeats a failing call.
