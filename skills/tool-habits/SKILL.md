@@ -76,7 +76,7 @@ call needs the previous result, and run a long check in the background.
   or sub-agent, about 3 s after it exits. Then read the file's last lines. It needs no polling loop.
 - Ending the turn is the one way to wait on a job you started, in the main session and in a sub-agent started in the
   background; the report gate does not ask a sub-agent for its report while its job runs. A sub-agent started in the
-  foreground ends when it ends its turn, and its job dies with it: it waits with one bounded foreground loop on a done
+  foreground (a Workflow agent too) ends when it ends its turn, and its job dies with it: it waits with one bounded foreground loop on a done
   file or `tail --pid`, never by ending its turn (the guard lets its waits through).
 - Claude Code moves a foreground Bash call to the background at its own timeout (120 s by default), and after 180 s at the latest in a session with a longer timeout, so a foreground wait loop never reaches its
   bound; you are cut and wait again. Never `sleep N; <read>`.

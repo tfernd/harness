@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from progress import get_agent_path
-from common import HANDBACK_TOOL, PLUGIN_PREFIX, data_folder, find_project, get_fenced_indices, get_unfenced_lines, has_pending_job_of_agent, write_atomic
+from common import HANDBACK_TOOL, PLUGIN_PREFIX, data_folder, find_project, get_fenced_indices, get_unfenced_lines, has_pending_job_of_agent, is_foreground_agent, write_atomic
 from report_store import add_note, save_report
 
 ORDER = ("Answer", "Not proven", "Problems", "Next time", "Open", "Feedback", "Verdict")
@@ -259,7 +259,7 @@ def is_judged(event: dict, /) -> bool:
 
 def has_pending_job(event: dict, /) -> bool:
     try:
-        return has_pending_job_of_agent(event)
+        return has_pending_job_of_agent(event) and not is_foreground_agent(event)
     except Exception:
         return False
 

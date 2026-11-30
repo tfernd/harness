@@ -1033,6 +1033,8 @@ LOOKED_NOW = ((LOOKS_FILE, '{"x": 99999999999}'),)
 LOOKED_LONG_AGO = ((LOOKS_FILE, '{"x": 1}'),)
 FOREGROUND_META = (("s/subagents/agent-agent-case1.meta.json", '{"requestShape": "foreground"}'),)
 BACKGROUND_META = (("s/subagents/agent-agent-case1.meta.json", '{"requestShape": "background"}'),)
+WORKFLOW_META = (("s/subagents/workflows/wf_a6f5e547-63c/agent-agent-case1.meta.json", '{"requestShape": "foreground", "inWorkflowRun": true}'),)
+WORKFLOW_META_OTHER_AGENT = (("s/subagents/workflows/wf_a6f5e547-63c/agent-agent-other.meta.json", '{"requestShape": "foreground", "inWorkflowRun": true}'),)
 FOREGROUND_EVENT = {"agent_id": "agent-case1", "transcript_path": "project/s.jsonl"}
 NO_JOB = ((JOBS_FILE, ""),)
 START_EVENT = {"agent_id": "agent-case1", "transcript_path": "project/s.jsonl", "tool_use_id": "toolu_echo"}
@@ -1100,6 +1102,9 @@ WAIT_CASES = (
     waits("wait: another session's job does not count", "echo waiting", False, event={"session_id": "other-session"}),
     waits("wait: a foreground sub-agent is not refused for its own job", "echo waiting", False, files=(*AGENT_JOB, *FOREGROUND_META), event=FOREGROUND_EVENT),
     waits("wait: a background sub-agent is refused for its own job", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, *BACKGROUND_META), event=FOREGROUND_EVENT),
+    waits("wait: a workflow sub-agent is not refused for its own job", "echo waiting", False, files=(*AGENT_JOB, *WORKFLOW_META), event=FOREGROUND_EVENT),
+    waits("wait: a background sub-agent is refused though a workflow folder exists", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, *BACKGROUND_META, *WORKFLOW_META_OTHER_AGENT), event=FOREGROUND_EVENT),
+    waits("wait: a workflow meta of another agent does not exempt", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, *WORKFLOW_META_OTHER_AGENT), event=FOREGROUND_EVENT),
     waits("wait: a sub-agent with no meta file is refused for its own job", "echo waiting", True, "(rule: wait): ", files=AGENT_JOB, event=FOREGROUND_EVENT),
     waits("wait: a sub-agent with a broken meta file is refused for its own job", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, ("s/subagents/agent-agent-case1.meta.json", "{bad")), event=FOREGROUND_EVENT),
     waits("wait: the main session is refused though a foreground meta file exists", "echo waiting", True, "(rule: wait): ", files=(*MAIN_JOB, *FOREGROUND_META), event={"transcript_path": "project/s.jsonl"}),
@@ -1358,6 +1363,7 @@ GATE_CASES = (
     handback("a handback with headings out of order is refused naming them", OUT_OF_ORDER_REPORT, True, "out of order: Answer"),
     gate("a stop with a pending job of its own agent is not sent back", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), False, files=AGENT_JOB, holds=(TASK_HOLD,)),
     gate("a stop with a pending job of its own agent does not count a send-back", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), False, files=AGENT_JOB, holds=(TASK_HOLD,), not_wrote=("data/send-backs/agent-case1.count", "")),
+    gate("a stop of a workflow agent with a pending job is judged", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "transcript_path": "project/s.jsonl"}, True, "missing: Verdict", files=(*AGENT_JOB, *WORKFLOW_META), holds=(TASK_HOLD,)),
     gate("a stop after its job exited is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=AGENT_JOB, holds=()),
     gate("a stop with a pending job of another agent is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-other"), True, "missing: Verdict", files=AGENT_JOB, holds=(TASK_HOLD,)),
     gate("a stop with a pending job of the main session is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=MAIN_JOB, holds=(TASK_HOLD,)),

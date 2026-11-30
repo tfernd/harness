@@ -709,8 +709,12 @@ def get_request_shape(event: dict, /) -> str:
     agent_id = str(event.get("agent_id") or "")
     if not transcript or not agent_id:
         return ""
+    subagents = Path(transcript).with_suffix("") / "subagents"
+    name = f"agent-{agent_id}.meta.json"
     try:
-        meta = json.loads((Path(transcript).with_suffix("") / "subagents" / f"agent-{agent_id}.meta.json").read_text())
+        flat = subagents / name
+        meta_path = flat if flat.is_file() else next(subagents.glob(f"workflows/*/{name}"), flat)
+        meta = json.loads(meta_path.read_text())
         shape = meta.get("requestShape") if isinstance(meta, dict) else None
     except (OSError, ValueError):
         return ""
