@@ -8,13 +8,14 @@ The sender's checks before a brief goes out. They are not text of the brief. Che
 - Every "or" in the job is decided, or asked of the owner.
 - Every command the brief names exists and was run just before it goes out. A judge that already fails says so; the
   agent then reports a failure it did not cause as a problem with cause `other agent`.
-- A brief's Judge is `main session` unless the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on). Then it is one command, the smallest that can fail, never the whole suite and never a check after each step. The report of a `main session` worker says "nothing ran".
+- The brief has a Judge line, and it is `main session` unless the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on). Then it is one command, the smallest that can fail, never the whole suite and never a check after each step. The report of a `main session` worker says "nothing ran".
 - A judge that runs tests says how many should run: a run of zero tests exits 0.
 - In a shared tree the judge is scoped to the brief's files; a repo-wide one fails on other agents' live files.
 - The brief names every file the job writes, tests and docs included.
 - A change to a public name or path lists every hit of the old one, found by `rg`, hidden folders included.
 - The brief says what the agent cannot do (permissions, read-only, no network), so it reports `blocked` with the
   reason instead of going quiet.
+- The Goal names one outcome; several results are several briefs, on different files.
 - The Goal fits the job: ambitious and complete about cost on open building work, plain on a small closed one; no
   timid wording, no praise, no token, turn or time limit; "cannot be done" and "not shown" named as valid results.
 - Re-read the whole brief: no sentence contradicts another, and none says how to build what the Goal and the Judge

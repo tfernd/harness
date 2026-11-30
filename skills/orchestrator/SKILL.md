@@ -66,7 +66,8 @@ gap in a brief is fixed in the brief, never by a bigger model. Step back down af
 ## The brief
 
 A brief states the outcome and the judge, not how to build it. The role's own file and skills already say how the
-agent reads, edits, checks and reports, so a brief repeats none of that. One spawn, one question or one change.
+agent reads, edits, checks and reports, so a brief repeats none of that. One spawn, one question or one change:
+one outcome per brief. A Goal that lists several results is several briefs, on different files.
 
 The Goal's wording sets how much the agent thinks, so word it for the job, and never give a token, turn or time limit.
 Open building work: ambitious about the result (the best version of the thing) and naming everything that matters,
@@ -79,7 +80,7 @@ show it" are valid results, and the Goal says so.
 Role:   the role, and any change to it (a model step, a lens) with its why
 Goal:   the outcome in one sentence, with the why
 Input:  the files the job writes, and the paths worth reading first; never pasted code
-Judge:  `main session` by default: the worker writes the unit and runs nothing. A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters. The project's `AGENTS.md` wins when it says what a worker runs
+Judge:  always present; `main session` by default (the worker writes the unit and runs nothing, and a brief with no Judge line is read so). A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters. The project's `AGENTS.md` wins when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one
 Tree:   only when others edit the tree: the base commit and their folders
 Runs:   only when something is off limits: what the agent may not run or reach
 ```
@@ -94,8 +95,13 @@ The sender's checks before a brief goes out: `references/brief-checks.md`.
   generated files.
 - While agents run, do the independent work at hand (reads for the next step, a brief, a check); with none, end the
   turn: the completion notice wakes the session. Never sit idle behind a foreground agent.
-- Heavy jobs (GPU work, renders, full test suites, builds) share the owner's machine: queue them rather than run them
-  together. A project's `AGENTS.md` may say how many run at once. Light read-only agents do not count.
+- Never wait for a whole batch: each time an agent ends, accept that unit and start what it unblocks while the others
+  still run. Order the plan so one slow agent blocks as little as possible. When one agent is the only thing the plan
+  waits on, ask it (SendMessage) to report what stands and brief the rest as fresh smaller units.
+- Heavy jobs (GPU work, renders, full test suites, builds) share the owner's machine: the main session runs them, one at
+  a time, at the checkpoint, and a worker starts none to check its work. The exception is a heavy run that is the job
+  itself: it goes in the background. Runs that share one lock are the main session's, so agents never queue on it. A project's
+  `AGENTS.md` may say how many run at once. Light read-only agents do not count.
 - Never stop an agent for the time it has taken: a slow machine or a long test is no fault of the agent. Stop one only
   when it is stuck: its transcript gains nothing between two looks, or it repeats a failing call.
 - A stuck agent: read its transcript in the same turn, unasked, and tell the owner its last action and how long it has

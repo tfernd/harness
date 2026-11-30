@@ -101,7 +101,7 @@ For the worker or author fixing its own failing test or gate; a reviewer only re
    downstream of the bug. A failure in a file your brief does not name is reported, not fixed.
 4. **Grep the callers,** fix every cause, then rerun the whole batch once. A failed call is split, never retried unchanged.
 
-A third failing run of the judge stops the worker: it reports what fails, the cause and what it tried. Two failed fixes
+A worker's second run of the judge is its last: if it is still red the worker reports `partial` with what fails, the cause and what it tried. Two failed fixes
 on one hypothesis end the work too (`references/debug.md`).
 
 ## Finding a cause not yet known
