@@ -280,6 +280,7 @@ export const stateFromStatus = (status: AgentStatus, current: AgentState): Agent
   return current === 'tool' || current === 'thinking' ? current : 'thinking'
 }
 
+const isWorkflowRow = (row: AgentRow): boolean => row.group !== DIRECT_GROUP
 const withTaskCount = (row: AgentRow, count: number): AgentRow => ({ ...row, background: count })
 const taskIdsOf = (store: AgentStore, owner: string): string[] => store.tasks?.[owner] ?? []
 
@@ -336,9 +337,29 @@ export const startBackgroundTask = (store: AgentStore, input: { owner: string; t
     return store
   }
 
+  const row = store.rows.find(agent => agent.id === owner)
+
+  if (row !== undefined && isWorkflowRow(row) && !isLive(row.state)) {
+    return store
+  }
+
   const base = owner === MAIN_ID ? ensureMain(store, now) : store
 
   return settleHeld(withTasks(base, owner, [...ids, taskId]), owner, now)
+}
+
+export const hasBackgroundTask = (store: AgentStore, taskId: string): boolean => Object.keys(store.tasks ?? {}).some(owner => taskIdsOf(store, owner).includes(taskId))
+
+export const dropMainTasks = (store: AgentStore, now: number): AgentStore => {
+  const isCounted = taskIdsOf(store, MAIN_ID).length > 0 || (store.main?.background ?? 0) > 0
+
+  return isCounted ? settleHeld(withTasks(store, MAIN_ID, []), MAIN_ID, now) : store
+}
+
+export const releaseWorkflowHolds = (store: AgentStore, now: number): AgentStore => {
+  const held = store.rows.filter(row => isWorkflowRow(row) && (row.isHeld === true || (!isLive(row.state) && taskIdsOf(store, row.id).length > 0)))
+
+  return held.reduce((current, row) => releaseHeld(current, row.id, now), store)
 }
 
 const releaseTask = (store: AgentStore, owner: string, input: { taskId: string; now: number }): AgentStore => {
@@ -403,10 +424,12 @@ export const noteAgentKind = (store: AgentStore, input: { id: string; type: stri
 })
 
 export const finishAgent = (store: AgentStore, input: { id: string; state: 'done' | 'failed'; now: number; reason?: string }): AgentStore => {
-  const isHeldByTasks = input.state === 'done' && taskIdsOf(store, input.id).length > 0
+  const finishing = store.rows.find(agent => agent.id === input.id)
+  const isWorkflow = finishing !== undefined && isWorkflowRow(finishing)
+  const isHeldByTasks = input.state === 'done' && !isWorkflow && taskIdsOf(store, input.id).length > 0
   const moved = withFailReason(moveAgent(store, { id: input.id, state: input.state, command: null, now: input.now }), input.id, input.state === 'failed' ? input.reason : undefined)
 
-  if (input.state === 'failed') {
+  if (input.state === 'failed' || isWorkflow) {
     return settleHeld(withTasks(moved, input.id, []), input.id, input.now)
   }
 

@@ -7,7 +7,7 @@ import { type TurnTokens, ZERO_TOKENS, addTokens, isEmptyTokens, remainderTokens
 import { type OpenCall, activityOf, withCall, withoutCall } from './calls'
 import { bandRefreshMs } from './desktop'
 import { EMPTY_GAUGES, isSameGauges, withCache, withCompaction, withTurn, withUsage } from './gauges'
-import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, endRequest, lastEventAt, startRequest, applyListing, MAIN_ID, endBackgroundTask, finishAgent, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
+import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, endRequest, lastEventAt, startRequest, applyListing, MAIN_ID, endBackgroundTask, dropMainTasks, finishAgent, hasBackgroundTask, releaseWorkflowHolds, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
 import { nextLeaveMs } from './layout'
 import { terminalSchemeOf, themeOf } from './format'
 import { TICK_MS, frameAt } from './paint'
@@ -71,6 +71,8 @@ type Runtime = {
   pendingRequests: Map<string, number>
   isRefreshingGauges: boolean
   isGaugeRefreshQueued: boolean
+  isMainCountFresh: boolean
+  earlyEnds: Set<string>
 }
 
 const indexRows = (store: AgentStore | null): Rows => new Map([...(store?.main ? [store.main] : []), ...(store?.rows ?? [])].map(row => [row.id, row]))
@@ -162,19 +164,33 @@ const writeGauges = async ($: EngineInterface, next: (current: Gauges) => Gauges
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
+const DIES_WITH_ANSWER = /terminated when you give your final response/
+
+const outcomeTextOf = (outcome: Record<string, unknown>): string => (typeof outcome['text'] === 'string' ? outcome['text'] : '')
+
 const backgroundTaskIdOf = (call: Record<string, unknown>, outcome: unknown): string | null => {
   if (call['tool'] !== 'Bash' || call['run_in_background'] !== true || !isRecord(outcome)) {
     return null
   }
 
+  if (outcome['deny'] !== undefined || outcome['isError'] === true) {
+    return null
+  }
+
   const output = outcome['result']
 
-  if (isRecord(output) && typeof output['backgroundTaskId'] === 'string') {
+  if (!isRecord(output)) {
+    return null
+  }
+
+  if (typeof output['backgroundTaskId'] === 'string') {
     return output['backgroundTaskId']
   }
 
   return typeof call['tool_use_id'] === 'string' ? call['tool_use_id'] : null
 }
+
+const diesWithAnswer = (outcome: unknown): boolean => isRecord(outcome) && DIES_WITH_ANSWER.test(outcomeTextOf(outcome))
 
 const stoppedTaskIdOf = (call: Record<string, unknown>): string | null => {
   if (call['tool'] !== 'TaskStop' && call['tool'] !== 'KillShell') {
@@ -194,26 +210,72 @@ const stoppedTaskIdOf = (call: Record<string, unknown>): string | null => {
 
 const FINISHED_NOTICE = /<status>\s*(completed|failed|killed|stopped)\s*<\/status>/
 const NOTICE_TASK_ID = /<task-id>\s*([^<\s]+)\s*<\/task-id>/
+const NOTICE_TOOL_USE_ID = /<tool-use-id>\s*([^<\s]+)\s*<\/tool-use-id>/
 
-const finishedTaskIdOf = (blocks: readonly unknown[]): string | null => {
-  for (const block of blocks) {
-    const text = isRecord(block) && typeof block['text'] === 'string' ? block['text'] : ''
-    const taskId = text.includes('<task-notification') ? NOTICE_TASK_ID.exec(text)?.[1] : undefined
-
-    if (taskId !== undefined && (FINISHED_NOTICE.test(text) || !text.includes('<status>'))) {
-      return taskId
-    }
+const textsOf = (content: unknown): string[] => {
+  if (typeof content === 'string') {
+    return [content]
   }
 
-  return null
+  if (!Array.isArray(content)) {
+    return []
+  }
+
+  return content.flatMap((block: unknown) => (isRecord(block) && typeof block['text'] === 'string' ? [block['text']] : []))
+}
+
+const finishedIdsOfNotice = (notice: string): string[] => {
+  const isFinished = FINISHED_NOTICE.test(notice) || !notice.includes('<status>')
+  const ids = [NOTICE_TASK_ID.exec(notice)?.[1], NOTICE_TOOL_USE_ID.exec(notice)?.[1]]
+
+  return isFinished ? ids.filter(id => id !== undefined) : []
+}
+
+const finishedIdsOf = (content: unknown): string[] => {
+  const notices = textsOf(content).flatMap(text => text.split('<task-notification').slice(1))
+
+  return notices.flatMap(finishedIdsOfNotice)
 }
 
 const noteBackgroundStart = async ($: EngineInterface, runtime: Runtime, input: { owner: string; call: Record<string, unknown>; outcome: unknown }): Promise<void> => {
   const taskId = backgroundTaskIdOf(input.call, input.outcome)
 
-  if (taskId !== null) {
+  if (taskId === null || (input.owner !== MAIN_ID && diesWithAnswer(input.outcome))) {
+    return
+  }
+
+  const toolUseId = input.call['tool_use_id']
+  const names = typeof toolUseId === 'string' ? [taskId, toolUseId] : [taskId]
+  const hasEnded = names.some(name => runtime.earlyEnds.has(name))
+
+  for (const name of names) {
+    runtime.earlyEnds.delete(name)
+  }
+
+  if (!hasEnded) {
     await mutateAgents($, runtime, (store, now) => startBackgroundTask(store, { owner: input.owner, taskId, now }))
   }
+}
+
+const noteBackgroundEnds = async ($: EngineInterface, runtime: Runtime, ids: readonly string[]): Promise<void> => {
+  await mutateAgents($, runtime, (store, now) => {
+    for (const id of ids) {
+      if (!hasBackgroundTask(store, id)) {
+        runtime.earlyEnds.add(id)
+      }
+    }
+
+    return ids.reduce((current, id) => endBackgroundTask(current, { taskId: id, now }), store)
+  })
+}
+
+const dropStaleMainCount = ($: EngineInterface, runtime: Runtime): void => {
+  if (runtime.isMainCountFresh) {
+    return
+  }
+
+  runtime.isMainCountFresh = true
+  void mutateAgents($, runtime, (store, now) => dropMainTasks(store, now)).catch(cause => reportFailure($, 'stale count', cause))
 }
 
 const reconcile = async ($: EngineInterface, runtime: Runtime): Promise<void> => {
@@ -225,7 +287,7 @@ const reconcile = async ($: EngineInterface, runtime: Runtime): Promise<void> =>
 
   try {
     const list = await $.agent.list()
-    await mutateAgents($, runtime, (store, now) => applyListing(store, list, now, runtime.listedIds))
+    await mutateAgents($, runtime, (store, now) => releaseWorkflowHolds(applyListing(store, list, now, runtime.listedIds), now))
 
     for (const info of list) {
       runtime.listedIds.add(info.id)
@@ -348,6 +410,8 @@ const tick = async ($: EngineInterface, runtime: Runtime): Promise<void> => {
 }
 
 const startClocks = ($: EngineInterface, runtime: Runtime): void => {
+  dropStaleMainCount($, runtime)
+
   if (runtime.timers.length > 0) {
     return
   }
@@ -375,6 +439,8 @@ export const register: Register = on => {
     pendingRequests: new Map(),
     isRefreshingGauges: false,
     isGaugeRefreshQueued: false,
+    isMainCountFresh: false,
+    earlyEnds: new Set(),
     openCalls: new Map(),
     callSerial: 0,
     loadedAt: null,
@@ -385,7 +451,7 @@ export const register: Register = on => {
     const result = await next(event)
 
     if (!runtime.isClearing) {
-      await mutateAgents($, runtime, (store, now) => closeOpen(store, store.main === null ? now : lastEventAt(store.main)))
+      await mutateAgents($, runtime, (store, now) => closeOpen(releaseWorkflowHolds(store, now), store.main === null ? now : lastEventAt(store.main)))
     }
 
     runtime.isClearing = false
@@ -408,6 +474,7 @@ export const register: Register = on => {
     stopTimers(runtime)
     runtime.steppedTokens.clear()
     runtime.pendingRequests.clear()
+    runtime.earlyEnds.clear()
     await mutateAgents($, runtime, (store, now) => closeOpen(store, now))
     await update($, turnStartedAt, () => null)
 
@@ -540,10 +607,10 @@ export const register: Register = on => {
   })
 
   on('session.append', async ($, event, next) => {
-    const taskId = finishedTaskIdOf(event.message.content)
+    const ids = finishedIdsOf(event.message.content)
 
-    if (taskId !== null) {
-      await mutateAgents($, runtime, (store, now) => endBackgroundTask(store, { taskId, now })).catch(cause => reportFailure($, 'background end', cause))
+    if (ids.length > 0) {
+      await noteBackgroundEnds($, runtime, ids).catch(cause => reportFailure($, 'background end', cause))
     }
 
     return next(event)
