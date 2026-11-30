@@ -59,7 +59,7 @@ test('a background agent launched async stays live between its turns until its c
   await ui.unmount()
 })
 
-test('a live agent missing from the listing is failed, not left live', async ($, on) => {
+test('a live agent missing from the listing is stopped, not left live', async ($, on) => {
   const clock = mock.clock(on)
   let listed = true
   on('session.start', (_, event) => ({ cwd: event.cwd }))
@@ -75,16 +75,18 @@ test('a live agent missing from the listing is failed, not left live', async ($,
   listed = false
   await clock.advance(3000)
   expect(await ui.find({ type: 'Text', text: '● 1 live' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: '✕1' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '■1' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '✕0' })).toBeDefined()
   await ui.unmount()
 })
 
-test('applyListing fails a live row that earlier stood in the listing and is now absent', () => {
+test('applyListing stops a live row that earlier stood in the listing and is now absent', () => {
   const listed = applyListing(EMPTY_STORE, [{ id: 'bg1', type: 'scout', status: 'running' }], 10, new Set())
   const gone = applyListing(listed, [], 20, new Set(['bg1']))
 
   expect(listed.rows[0]?.state).toBe('thinking')
-  expect(gone.rows[0]?.state).toBe('failed')
+  expect(gone.rows[0]?.state).toBe('stopped')
+  expect(gone.rows[0]?.failReason).toBeUndefined()
   expect(gone.rows[0]?.endedAt).toBe(20)
   expect(gone.rows[0]?.segments.some(segment => segment.to === null)).toBe(false)
 })

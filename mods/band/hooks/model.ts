@@ -11,11 +11,13 @@ export const LINGER_MS = 5000
 export const DIRECT_GROUP = 'direct'
 export const DIRECT_LABEL = 'direct agents'
 export const MAIN_ID = 'main'
+export const SESSION_ENDED_REASON = 'session ended'
+const LEGACY_STOPPED_REASONS: readonly string[] = ['aborted', SESSION_ENDED_REASON]
 export const MAIN_LABEL = 'main session'
 export const NEEDS_YOU_WORD = 'NEEDS YOU'
 export const OWNER_QUESTION_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode']
-export const EMPTY_STORE: AgentStore = { rows: [], main: null, evictedDone: 0, evictedFailed: 0 }
-export const EMPTY_ROSTER: Roster = { rows: [], evictedDone: 0, evictedFailed: 0 }
+export const EMPTY_STORE: AgentStore = { rows: [], main: null, evictedDone: 0, evictedFailed: 0, evictedStopped: 0 }
+export const EMPTY_ROSTER: Roster = { rows: [], evictedDone: 0, evictedFailed: 0, evictedStopped: 0 }
 
 export const STATE_WORD: Record<AgentState, string> = {
   launched: 'STARTING',
@@ -24,6 +26,7 @@ export const STATE_WORD: Record<AgentState, string> = {
   waiting: 'WAITING',
   done: 'FINISHED',
   failed: 'FAILED',
+  stopped: 'STOPPED',
 }
 
 export const STATE_ICON: Record<AgentState, string> = {
@@ -33,13 +36,20 @@ export const STATE_ICON: Record<AgentState, string> = {
   waiting: '◐',
   done: '✓',
   failed: '✕',
+  stopped: '■',
 }
 
-export const phaseOf = (state: AgentState): Phase => (state === 'done' ? 'done' : state === 'failed' ? 'failed' : 'live')
+export const phaseOf = (state: AgentState): Phase => (state === 'done' ? 'done' : state === 'failed' ? 'failed' : state === 'stopped' ? 'stopped' : 'live')
 export const isLive = (state: AgentState): boolean => phaseOf(state) === 'live'
 export const isLingering = (endedAt: number, boundary: number): boolean => endedAt > boundary - LINGER_MS
 const withoutRequest = (row: AgentRow): AgentRow => {
   const { requestStartedAt: _ended, ...rest } = row
+
+  return rest
+}
+
+const withoutFailReason = (row: AgentRow): AgentRow => {
+  const { failReason: _cleared, ...rest } = row
 
   return rest
 }
@@ -60,6 +70,7 @@ export const newAgent = (input: { id: string; label: string; group: string; grou
 
 const evictEnded = (store: AgentStore, now: number): AgentStore => {
   let { rows, evictedDone, evictedFailed } = store
+  let evictedStopped = store.evictedStopped ?? 0
   const { main } = store
 
   while (rows.length > MAX_AGENTS) {
@@ -69,8 +80,12 @@ const evictEnded = (store: AgentStore, now: number): AgentStore => {
       break
     }
 
-    if (rows[index]?.state === 'failed') {
+    const evictedState = rows[index]?.state
+
+    if (evictedState === 'failed') {
       evictedFailed += 1
+    } else if (evictedState === 'stopped') {
+      evictedStopped += 1
     } else {
       evictedDone += 1
     }
@@ -78,7 +93,7 @@ const evictEnded = (store: AgentStore, now: number): AgentStore => {
     rows = rows.filter((_, position) => position !== index)
   }
 
-  return { rows, main, evictedDone, evictedFailed }
+  return { ...store, rows, main, evictedDone, evictedFailed, evictedStopped }
 }
 
 export const addAgent = (store: AgentStore, row: AgentRow): AgentStore => {
@@ -94,7 +109,7 @@ export const addAgent = (store: AgentStore, row: AgentRow): AgentStore => {
   return evictEnded({ ...store, rows: [...store.rows, row] }, row.startedAt)
 }
 
-export const sessionTotal = (store: AgentStore): number => store.rows.length + store.evictedDone + store.evictedFailed
+export const sessionTotal = (store: AgentStore): number => store.rows.length + store.evictedDone + store.evictedFailed + (store.evictedStopped ?? 0)
 
 export const isChange = (row: AgentRow, state: AgentState, command: string | null): boolean => row.state !== state || row.command !== command
 
@@ -149,7 +164,7 @@ export const moveAgent = (store: AgentStore, change: { id: string; state: AgentS
   const isEnd = !isLive(change.state)
   const opened = { state: change.state, from: change.now, to: isEnd ? change.now : null }
   const moved: AgentRow = {
-    ...(isEnd ? withoutRequest(row) : row),
+    ...withoutFailReason(isEnd ? withoutRequest(row) : row),
     state: change.state,
     command: change.command,
     endedAt: isEnd ? change.now : null,
@@ -180,6 +195,7 @@ export const MAIN_STATE_WORD: Record<AgentState, string> = {
   waiting: NEEDS_YOU_WORD,
   done: 'IDLE',
   failed: 'IDLE',
+  stopped: 'IDLE',
 }
 
 export const QUIET_AFTER_MS = 120_000
@@ -230,6 +246,10 @@ export const stateWordOf = (row: AgentRow, now: number): string => {
     return `quiet ${formatSpan(quiet)}`
   }
 
+  if (row.id !== MAIN_ID && row.state === 'stopped' && row.failReason !== undefined) {
+    return `${STATE_WORD.stopped} ${row.failReason}`
+  }
+
   return row.id === MAIN_ID ? MAIN_STATE_WORD[row.state] : STATE_WORD[row.state]
 }
 
@@ -271,10 +291,11 @@ export const moveMain = (store: AgentStore, change: { activity: MainActivity; no
 }
 
 export const stateFromStatus = (status: AgentStatus, current: AgentState): AgentState => {
-  if (status === 'failed' || status === 'killed') return 'failed'
-  if (status === 'completed') return current === 'failed' ? 'failed' : 'done'
+  if (status === 'failed') return 'failed'
+  if (status === 'killed') return current === 'failed' ? 'failed' : 'stopped'
+  if (status === 'completed') return current === 'failed' || current === 'stopped' ? current : 'done'
   if (status === 'idle') return current
-  if (current === 'done' || current === 'failed') return current
+  if (current === 'done' || current === 'failed' || current === 'stopped') return current
   if (status === 'waiting') return 'waiting'
   if (status === 'pending') return current
   return current === 'tool' || current === 'thinking' ? current : 'thinking'
@@ -423,33 +444,33 @@ export const noteAgentKind = (store: AgentStore, input: { id: string; type: stri
   rows: store.rows.map(row => (row.id === input.id ? { ...row, type: input.type, ...(input.model === undefined || row.model !== undefined ? {} : { model: input.model }) } : row)),
 })
 
-export const finishAgent = (store: AgentStore, input: { id: string; state: 'done' | 'failed'; now: number; reason?: string }): AgentStore => {
+export const finishAgent = (store: AgentStore, input: { id: string; state: 'done' | 'failed' | 'stopped'; now: number; reason?: string }): AgentStore => {
   const finishing = store.rows.find(agent => agent.id === input.id)
   const isWorkflow = finishing !== undefined && isWorkflowRow(finishing)
   const isHeldByTasks = input.state === 'done' && !isWorkflow && taskIdsOf(store, input.id).length > 0
-  const moved = withFailReason(moveAgent(store, { id: input.id, state: input.state, command: null, now: input.now }), input.id, input.state === 'failed' ? input.reason : undefined)
+  const moved = withFailReason(moveAgent(store, { id: input.id, state: input.state, command: null, now: input.now }), input.id, input.state === 'done' ? undefined : input.reason)
 
-  if (input.state === 'failed' || isWorkflow) {
+  if (input.state !== 'done' || isWorkflow) {
     return settleHeld(withTasks(moved, input.id, []), input.id, input.now)
   }
 
   return isHeldByTasks ? settleHeld(moved, input.id, input.now) : moved
 }
 
-const failLiveRows = (store: AgentStore, at: number): AgentStore => store.rows.filter(row => isLive(row.state)).reduce((current, row) => finishAgent(current, { id: row.id, state: 'failed', now: at, reason: 'session ended' }), store)
+const stopLiveRows = (store: AgentStore, at: number): AgentStore => store.rows.filter(row => isLive(row.state)).reduce((current, row) => finishAgent(current, { id: row.id, state: 'stopped', now: at, reason: SESSION_ENDED_REASON }), store)
 
 export const closeOpen = (store: AgentStore, closeAt: number): AgentStore => {
-  const failed = failLiveRows(store, closeAt)
-  const main = failed.main
+  const stopped = stopLiveRows(store, closeAt)
+  const main = stopped.main
 
   if (main === null) {
-    return failed
+    return stopped
   }
 
   const segments = main.segments.map(segment => (segment.to === null ? { ...segment, to: closeAt } : segment))
   const rested: AgentRow = { ...withoutRequest(main), state: 'launched', command: null, background: 0, segments: compactSegments(segments) }
 
-  return { ...withTasks(failed, MAIN_ID, []), main: rested }
+  return { ...withTasks(stopped, MAIN_ID, []), main: rested }
 }
 
 export type Listing = { id: string; status: AgentStatus; name?: string; type: string }
@@ -459,7 +480,7 @@ export const applyListing = (store: AgentStore, list: readonly Listing[], now: n
   const reduced = applyListed(store, list, now)
   const listedIds = new Set(list.map(info => info.id))
 
-  return reduced.rows.filter(row => isLive(row.state) && previouslyListed.has(row.id) && !listedIds.has(row.id)).reduce((current, row) => (row.isHeld === true && row.state === 'waiting' ? releaseHeld(current, row.id, now) : finishAgent(current, { id: row.id, state: 'failed', now })), reduced)
+  return reduced.rows.filter(row => isLive(row.state) && previouslyListed.has(row.id) && !listedIds.has(row.id)).reduce((current, row) => (row.isHeld === true && row.state === 'waiting' ? releaseHeld(current, row.id, now) : finishAgent(current, { id: row.id, state: 'stopped', now })), reduced)
 }
 
 const releaseHeld = (store: AgentStore, id: string, now: number): AgentStore => settleHeld(withTasks(store, id, []), id, now)
@@ -496,6 +517,21 @@ export const rosterOf = (store: AgentStore): Roster => ({
   })),
   evictedDone: store.evictedDone,
   evictedFailed: store.evictedFailed,
+  evictedStopped: store.evictedStopped ?? 0,
 })
 
 export const isSameRoster = (left: Roster, right: Roster): boolean => JSON.stringify(left) === JSON.stringify(right)
+
+const isLegacyStopped = (row: AgentRow): boolean => row.state === 'failed' && row.failReason !== undefined && LEGACY_STOPPED_REASONS.includes(row.failReason)
+
+const asStopped = (row: AgentRow): AgentRow => ({ ...row, state: 'stopped', segments: row.segments.map(segment => (segment.state === 'failed' ? { ...segment, state: 'stopped' } : segment)) })
+
+export const upgradeStore = (store: AgentStore): AgentStore => {
+  const needsRows = store.rows.some(isLegacyStopped)
+
+  if (!needsRows && store.evictedStopped !== undefined) {
+    return store
+  }
+
+  return { ...store, rows: needsRows ? store.rows.map(row => (isLegacyStopped(row) ? asStopped(row) : row)) : store.rows, evictedStopped: store.evictedStopped ?? 0 }
+}

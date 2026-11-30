@@ -1,4 +1,4 @@
-export type AgentState = 'launched' | 'thinking' | 'tool' | 'waiting' | 'done' | 'failed'
+export type AgentState = 'launched' | 'thinking' | 'tool' | 'waiting' | 'done' | 'failed' | 'stopped'
 
 export type Range = '1m' | '5m' | '15m' | '1h' | 'session'
 
@@ -34,14 +34,15 @@ export type AgentStore = {
   main: AgentRow | null
   evictedDone: number
   evictedFailed: number
+  evictedStopped?: number
   tasks?: Record<string, string[]>
 }
 
-export type Phase = 'live' | 'done' | 'failed'
+export type Phase = 'live' | 'done' | 'failed' | 'stopped'
 
 export type RosterRow = { id: string; label: string; group: string; groupLabel: string; phase: Phase }
 
-export type Roster = { rows: RosterRow[]; evictedDone: number; evictedFailed: number }
+export type Roster = { rows: RosterRow[]; evictedDone: number; evictedFailed: number; evictedStopped?: number }
 
 export type Limit = { percent: number; resetsAt: number | null }
 

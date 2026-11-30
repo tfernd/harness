@@ -49,9 +49,9 @@ const WIDE_COLUMNS = 60
 const TRACE_LABEL_COLUMNS = 9
 const BORDER_COLUMNS = 2
 
-const PHASE_ICON: Record<Phase, string> = { live: '●', done: '✓', failed: '✕' }
+const PHASE_ICON: Record<Phase, string> = { live: '●', done: '✓', stopped: '■', failed: '✕' }
 
-const PHASE_THEME: Record<Phase, Color> = { live: 'success', done: 'subtle', failed: 'error' }
+const PHASE_THEME: Record<Phase, Color> = { live: 'success', done: 'subtle', stopped: 'subtle', failed: 'error' }
 
 const idleCommand = (agent: AgentRow): string => {
   if (agent.command !== null) {
@@ -78,7 +78,7 @@ export const buildBand = (input: ViewInput, painters: Map<string, Painter>): Ren
   const Raster = 'Raster' in input.ui ? input.ui.Raster : null
   const palette: Palette = PALETTES[input.scheme]
   const startFrame = frameAt(input.now)
-  const counts = countAgents(input.roster.rows, { done: input.roster.evictedDone, failed: input.roster.evictedFailed })
+  const counts = countAgents(input.roster.rows, { done: input.roster.evictedDone, failed: input.roster.evictedFailed, stopped: input.roster.evictedStopped ?? 0 })
   const liveRoster = tracedRows(input.roster.rows, input.rows, input.now)
   const innerColumns = Math.max(1, input.columns - BORDER_COLUMNS)
   const sessionStart = input.gauges.sessionStartedAt ?? input.now
@@ -216,6 +216,7 @@ export const buildBand = (input: ViewInput, painters: Map<string, Painter>): Ren
           <Text bold color="success">{`● ${counts.live} live`}</Text>
           <Box flexDirection="row" gap={1}>
             <Text dimColor>{`✓${counts.done}`}</Text>
+            {counts.stopped > 0 ? <Text dimColor>{`■${counts.stopped}`}</Text> : null}
             <Text color={counts.failed > 0 ? 'error' : undefined} dimColor={counts.failed === 0}>{`✕${counts.failed}`}</Text>
             <Text dimColor>{`Σ${counts.total}`}</Text>
           </Box>
@@ -357,7 +358,7 @@ export const buildBand = (input: ViewInput, painters: Map<string, Painter>): Ren
         {mainRow()}
         {groupAgents(input.roster.rows).map(group => {
           const isFolded = input.foldedGroups.includes(group.id)
-          const title = `${isFolded ? '▸' : '▾'} ${group.label} · ${group.counts.live} live · ${group.counts.done + group.counts.failed} ended`
+          const title = `${isFolded ? '▸' : '▾'} ${group.label} · ${group.counts.live} live · ${group.counts.done + group.counts.stopped + group.counts.failed} ended`
           const { shown, earlier } = splitByWindow(group.agents, input.rows, windowStartOf)
           const ids = shown.map(agent => agent.id)
 

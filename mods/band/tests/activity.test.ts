@@ -166,8 +166,9 @@ test('every state has its own icon and the right word, from the row state and co
   expect(kindOf(tool('Task x'))).toBe('agent')
   expect(kindOf(agentRow({ state: 'done', endedAt: NOW }))).toBe('done')
   expect(activityOf(agentRow({ state: 'failed', endedAt: NOW, failReason: 'exit 2' }), NOW)).toMatchObject({ kind: 'failed', detail: 'exit 2', word: 'failed' })
+  expect(activityOf(agentRow({ state: 'stopped', endedAt: NOW, failReason: 'aborted' }), NOW)).toMatchObject({ kind: 'stopped', detail: 'aborted', word: 'stopped', tone: 'idle' })
   expect(new Set(ACTIVITY_KINDS.map(kind => ACTIVITY_ICON[kind])).size).toBe(ACTIVITY_KINDS.length)
-  expect(ACTIVITY_KINDS.map(kind => ACTIVITY_WORD[kind])).toEqual(['idle', 'thinking', 'waiting', 'waiting', 'bash', 'editing', 'reading', 'searching', 'web', 'agent', 'done', 'failed'])
+  expect(ACTIVITY_KINDS.map(kind => ACTIVITY_WORD[kind])).toEqual(['idle', 'thinking', 'waiting', 'waiting', 'bash', 'editing', 'reading', 'searching', 'web', 'agent', 'done', 'stopped', 'failed'])
 })
 
 test('a main idle for the whole range is drawn as dotted light cells, never as ink', () => {

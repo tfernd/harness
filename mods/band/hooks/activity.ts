@@ -7,9 +7,9 @@ import { MAIN_ID, lastEventAt, stateWordOf } from './model'
 
 export type ToolKind = 'bash' | 'editing' | 'reading' | 'searching' | 'web' | 'agent'
 
-export type ActivityKind = ToolKind | 'idle' | 'thinking' | 'needs-you' | 'permission' | 'done' | 'failed'
+export type ActivityKind = ToolKind | 'idle' | 'thinking' | 'needs-you' | 'permission' | 'done' | 'stopped' | 'failed'
 
-export const ACTIVITY_KINDS: readonly ActivityKind[] = ['idle', 'thinking', 'needs-you', 'permission', 'bash', 'editing', 'reading', 'searching', 'web', 'agent', 'done', 'failed']
+export const ACTIVITY_KINDS: readonly ActivityKind[] = ['idle', 'thinking', 'needs-you', 'permission', 'bash', 'editing', 'reading', 'searching', 'web', 'agent', 'done', 'stopped', 'failed']
 
 export const ACTIVITY_ICON: Readonly<Record<ActivityKind, string>> = {
   idle: '○',
@@ -23,6 +23,7 @@ export const ACTIVITY_ICON: Readonly<Record<ActivityKind, string>> = {
   web: '⊕',
   agent: '◈',
   done: '✓',
+  stopped: '■',
   failed: '✕',
 }
 
@@ -38,6 +39,7 @@ export const ACTIVITY_WORD: Readonly<Record<ActivityKind, string>> = {
   web: 'web',
   agent: 'agent',
   done: 'done',
+  stopped: 'stopped',
   failed: 'failed',
 }
 
@@ -85,6 +87,10 @@ const activityKindOf = (row: AgentRow): { kind: ActivityKind; detail: string } =
     return { kind: 'done', detail: '' }
   }
 
+  if (row.state === 'stopped') {
+    return { kind: 'stopped', detail: row.failReason ?? '' }
+  }
+
   if (row.state === 'failed') {
     return { kind: 'failed', detail: row.failReason ?? '' }
   }
@@ -107,8 +113,16 @@ const activityKindOf = (row: AgentRow): { kind: ActivityKind; detail: string } =
 }
 
 const toneOfKind = (kind: ActivityKind, isMain: boolean): Tone => {
-  if (kind === 'done' || kind === 'failed') {
-    return kind === 'done' ? 'done' : 'fail'
+  if (kind === 'done') {
+    return 'done'
+  }
+
+  if (kind === 'failed') {
+    return 'fail'
+  }
+
+  if (kind === 'stopped') {
+    return 'idle'
   }
 
   if (kind === 'idle') {
@@ -137,13 +151,14 @@ export const STRIP_CELLS = 24
 
 export type CellKind = 'empty' | 'idle' | 'run' | 'runSoft' | 'ink' | 'inkSoft' | 'warn' | 'done' | 'doneSoft' | 'fail' | 'failSoft'
 
-const MAIN_CELL: Readonly<Record<AgentState, CellKind>> = { launched: 'idle', thinking: 'inkSoft', tool: 'ink', waiting: 'warn', done: 'idle', failed: 'idle' }
+const MAIN_CELL: Readonly<Record<AgentState, CellKind>> = { launched: 'idle', thinking: 'inkSoft', tool: 'ink', waiting: 'warn', done: 'idle', failed: 'idle', stopped: 'idle' }
 
-const LIVE_CELL: Readonly<Record<AgentState, CellKind>> = { launched: 'runSoft', thinking: 'runSoft', tool: 'run', waiting: 'warn', done: 'done', failed: 'fail' }
+const LIVE_CELL: Readonly<Record<AgentState, CellKind>> = { launched: 'runSoft', thinking: 'runSoft', tool: 'run', waiting: 'warn', done: 'done', failed: 'fail', stopped: 'inkSoft' }
 
-const ENDED_CELL: Readonly<Record<'done' | 'failed', Readonly<Record<AgentState, CellKind>>>> = {
-  done: { launched: 'doneSoft', thinking: 'doneSoft', tool: 'done', waiting: 'doneSoft', done: 'done', failed: 'fail' },
-  failed: { launched: 'failSoft', thinking: 'failSoft', tool: 'fail', waiting: 'failSoft', done: 'done', failed: 'fail' },
+const ENDED_CELL: Readonly<Record<'done' | 'failed' | 'stopped', Readonly<Record<AgentState, CellKind>>>> = {
+  done: { launched: 'doneSoft', thinking: 'doneSoft', tool: 'done', waiting: 'doneSoft', done: 'done', failed: 'fail', stopped: 'inkSoft' },
+  failed: { launched: 'failSoft', thinking: 'failSoft', tool: 'fail', waiting: 'failSoft', done: 'done', failed: 'fail', stopped: 'inkSoft' },
+  stopped: { launched: 'inkSoft', thinking: 'inkSoft', tool: 'ink', waiting: 'inkSoft', done: 'done', failed: 'fail', stopped: 'inkSoft' },
 }
 
 export const cellKindOf = (row: AgentRow, state: AgentState): CellKind => {
@@ -151,7 +166,7 @@ export const cellKindOf = (row: AgentRow, state: AgentState): CellKind => {
     return MAIN_CELL[state]
   }
 
-  return row.state === 'done' || row.state === 'failed' ? ENDED_CELL[row.state][state] : LIVE_CELL[state]
+  return row.state === 'done' || row.state === 'failed' || row.state === 'stopped' ? ENDED_CELL[row.state][state] : LIVE_CELL[state]
 }
 
 export const cellsOf = (row: AgentRow, window: Window, now: number, count: number = STRIP_CELLS): CellKind[] => {

@@ -18,6 +18,7 @@ export type Palette = {
   waiting: number
   done: number
   failed: number
+  stopped: number
 }
 
 export const PALETTES: Record<Scheme, Palette> = {
@@ -30,6 +31,7 @@ export const PALETTES: Record<Scheme, Palette> = {
     waiting: 0xe0a02e,
     done: 0x8592a3,
     failed: 0xee6c60,
+    stopped: 0x7d8a9c,
   },
   light: {
     lane: 0xe9e3d8,
@@ -40,6 +42,7 @@ export const PALETTES: Record<Scheme, Palette> = {
     waiting: 0xc9820a,
     done: 0x75818f,
     failed: 0xc0392b,
+    stopped: 0x8a95a3,
   },
 }
 

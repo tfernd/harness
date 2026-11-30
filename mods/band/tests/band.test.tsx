@@ -146,7 +146,7 @@ test('the tick keeps blitting the lanes after a /clear', async ($, on) => {
   await ui.unmount()
 })
 
-test('a tool that ends after an abort leaves the agent failed', async ($, on) => {
+test('a tool that ends after an abort leaves the agent stopped, not failed', async ($, on) => {
   const clock = mock.clock(on)
   baseHooks(on)
   on('agent.spawn', () => ({ model: 'm', agentId: 'a1' }))
@@ -171,14 +171,14 @@ test('a tool that ends after an abort leaves the agent failed', async ($, on) =>
   await entered
   await $.turn.complete({ ...TURN, agentId: 'a1', reason: 'aborted' })
 
-  expect(await ui.find({ type: 'Text', text: '✕1' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '■1' })).toBeDefined()
 
   release()
   await call
   await clock.advance(10)
 
   expect(await ui.find({ type: 'Text', text: '● 0 live' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '✕1' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '■1' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -440,7 +440,7 @@ test('a session end leaves no open segment, no live agent and no turn clock', as
 
   expect(written.agents.length).toBeGreaterThan(0)
   expect(written.agents.at(-1)).not.toContain('"to":null')
-  expect(written.agents.at(-1)).toContain('"state":"failed"')
+  expect(written.agents.at(-1)).toContain('"state":"stopped"')
   expect(written.turnStartedAt.at(-1)).toBe('null')
   await ui.unmount()
 })

@@ -132,7 +132,7 @@ export const tileOf = (row: AgentRow, context: TileContext): Tile => {
 export type Ghost = { text: string; widensRange: boolean }
 
 export const ghostOf = (input: { roster: Roster; earlier: number; hidden: number }): Ghost | null => {
-  const evicted = input.roster.evictedDone + input.roster.evictedFailed
+  const evicted = input.roster.evictedDone + input.roster.evictedFailed + (input.roster.evictedStopped ?? 0)
 
   if (input.roster.rows.length + evicted === 0) {
     return { text: EMPTY_SESSION_TEXT, widensRange: false }

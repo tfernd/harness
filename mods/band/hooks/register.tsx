@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer, TurnUsage } from 'claude-code'
+import type { EngineInterface, Register, Timer, TurnCompleteReason, TurnUsage } from 'claude-code'
 
 import type { AgentState, AgentStore, Gauges, Range, Roster } from '../types'
 
@@ -7,7 +7,7 @@ import { type TurnTokens, ZERO_TOKENS, addTokens, isEmptyTokens, remainderTokens
 import { type OpenCall, activityOf, withCall, withoutCall } from './calls'
 import { bandRefreshMs } from './desktop'
 import { EMPTY_GAUGES, isSameGauges, withCache, withCompaction, withTurn, withUsage } from './gauges'
-import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, endRequest, lastEventAt, startRequest, applyListing, MAIN_ID, endBackgroundTask, dropMainTasks, finishAgent, hasBackgroundTask, releaseWorkflowHolds, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
+import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, upgradeStore, endRequest, lastEventAt, startRequest, applyListing, MAIN_ID, endBackgroundTask, dropMainTasks, finishAgent, hasBackgroundTask, releaseWorkflowHolds, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
 import { nextLeaveMs } from './layout'
 import { terminalSchemeOf, themeOf } from './format'
 import { TICK_MS, frameAt } from './paint'
@@ -17,7 +17,9 @@ import { buildDesktopBand } from './view-desktop'
 
 const RECONCILE_MS = 1000
 
-const FAIL_REASON_WORD: Partial<Record<string, string>> = { aborted: 'aborted', refusal: 'refused', error: 'error' }
+type TurnEnd = { state: 'done' | 'failed' | 'stopped'; reason?: string }
+
+const TURN_END: Record<TurnCompleteReason, TurnEnd> = { answer: { state: 'done' }, aborted: { state: 'stopped', reason: 'aborted' }, refusal: { state: 'failed', reason: 'refused' }, error: { state: 'failed', reason: 'error' } }
 
 const isFolded = atom({ plugin: 'harness-band', key: 'isFolded' } as const, false, { shape: 'isFolded-2' })
 const range = atom({ plugin: 'harness-band', key: 'range' } as const, '1m')
@@ -126,7 +128,7 @@ const mutateAgents = async ($: EngineInterface, runtime: Runtime, change: (store
 
     let written: AgentStore = EMPTY_STORE
     await update($, agents, current => {
-      written = change(current, now)
+      written = change(upgradeStore(current), now)
       return written
     })
 
@@ -392,7 +394,7 @@ const tick = async ($: EngineInterface, runtime: Runtime): Promise<void> => {
       $.ui.invalidate('ui.render')
     }
 
-    const store = await read($, agents)
+    const store = upgradeStore(await read($, agents))
     runtime.store = runtime.store ?? store
     const rows = indexRows(store)
 
@@ -595,8 +597,7 @@ export const register: Register = on => {
     } else {
       const agentId = event.agentId
       const usage = event.usage
-      const state = event.reason === 'answer' ? 'done' : 'failed'
-      const reason = FAIL_REASON_WORD[event.reason]
+      const { state, reason } = TURN_END[event.reason]
 
       await settleTurnUsage($, runtime, { owner: agentId, turnId: event.turnId, usage })
 
@@ -643,7 +644,7 @@ export const register: Register = on => {
     const ui = $.ui.resolve(event)
     const hasRaster = 'Raster' in ui
     const [folded, rangeValue, groups, rosterValue, gaugeValues, startedAt, schemeValue] = await Promise.all([read($, isFolded), read($, range), read($, foldedGroups), read($, roster), read($, gauges), read($, turnStartedAt), read($, scheme)])
-    const store = hasRaster ? runtime.store : await read($, agents)
+    const store = hasRaster ? runtime.store : upgradeStore(await read($, agents))
     const now = await $.clock.now()
     runtime.loadedAt ??= now
     const actions: Actions = {

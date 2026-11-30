@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { AgentStore } from '../types'
+import type { AgentRow, AgentStore } from '../types'
 
-import { LINGER_MS, MAX_AGENTS, MAX_SEGMENTS, addAgent, moveMain, EMPTY_STORE, moveAgent, newAgent, rosterOf, stateFromStatus, closeOpen, finishAgent } from '../hooks/model'
+import { LINGER_MS, MAX_AGENTS, MAX_SEGMENTS, addAgent, moveMain, EMPTY_STORE, moveAgent, newAgent, rosterOf, stateFromStatus, closeOpen, finishAgent, upgradeStore, applyListing } from '../hooks/model'
 import { nextLeaveMs, tracedRows, countAgents, orderAgents, splitByWindow } from '../hooks/layout'
 import { formatClock } from '../hooks/format'
 import { paintTextRows } from '../hooks/paint'
@@ -191,7 +191,7 @@ test('the folded traces keep an agent 4.9 s after it ends and drop it at 5.1 s, 
   expect(countAgents(roster).failed).toBe(1)
 })
 
-test('closeOpen closes every open segment at the given time, rests main and fails live agents', () => {
+test('closeOpen closes every open segment at the given time, rests main and stops live agents', () => {
   let store: AgentStore = moveMain(EMPTY_STORE, { activity: { state: 'thinking', command: null }, now: 100 })
   store = addAgent(store, agentNamed('a', 100))
   store = moveAgent(store, { id: 'a', state: 'thinking', command: null, now: 150 })
@@ -204,7 +204,8 @@ test('closeOpen closes every open segment at the given time, rests main and fail
   expect(everySegment.some(segment => segment.to === null)).toBe(false)
   expect(closed.main?.state).toBe('launched')
   expect(closed.main?.segments.at(-1)?.to).toBe(500)
-  expect(closed.rows.find(row => row.id === 'a')?.state).toBe('failed')
+  expect(closed.rows.find(row => row.id === 'a')?.state).toBe('stopped')
+  expect(closed.rows.find(row => row.id === 'a')?.failReason).toBe('session ended')
   expect(closed.rows.find(row => row.id === 'a')?.endedAt).toBe(500)
   expect(closed.rows.find(row => row.id === 'b')?.state).toBe('done')
   expect(closed.rows.find(row => row.id === 'b')?.endedAt).toBe(120)
@@ -220,4 +221,46 @@ test('closeOpen clears background tasks and the held flag', () => {
   expect(closed.tasks?.['a']).toBeUndefined()
   expect(closed.tasks?.['main']).toBeUndefined()
   expect(closed.main?.background ?? 0).toBe(0)
+})
+
+test('a killed listing stops the row, a failed listing fails it, and a stopped row stays stopped on a later completed', () => {
+  const live = applyListing(EMPTY_STORE, [{ id: 'k', type: 'scout', status: 'running' }, { id: 'f', type: 'scout', status: 'running' }], 10, new Set())
+  const ended = applyListing(live, [{ id: 'k', type: 'scout', status: 'killed' }, { id: 'f', type: 'scout', status: 'failed' }], 20, new Set(['k', 'f']))
+
+  expect(ended.rows.map(row => row.state)).toEqual(['stopped', 'failed'])
+  expect(stateFromStatus('completed', 'stopped')).toBe('stopped')
+  expect(stateFromStatus('running', 'stopped')).toBe('stopped')
+})
+
+test('stopped rows count apart from failed ones, evicted ones too, and a revived row loses its reason', () => {
+  let store: AgentStore = addAgent(EMPTY_STORE, agentNamed('a', 0))
+  store = finishAgent(store, { id: 'a', state: 'stopped', now: 5, reason: 'aborted' })
+  store = addAgent(store, agentNamed('b', 0))
+  store = finishAgent(store, { id: 'b', state: 'failed', now: 5, reason: 'error' })
+
+  expect(countAgents(rosterOf(store).rows)).toMatchObject({ stopped: 1, failed: 1, done: 0, total: 2 })
+  expect(moveAgent(store, { id: 'a', state: 'thinking', command: null, now: 9 }).rows[0]?.failReason).toBeUndefined()
+  expect(moveAgent(store, { id: 'b', state: 'thinking', command: null, now: 9 }).rows[1]?.failReason).toBeUndefined()
+
+  let crowded: AgentStore = EMPTY_STORE
+
+  for (let index = 0; index < MAX_AGENTS + 3; index += 1) {
+    crowded = addAgent(crowded, agentNamed(`s${index}`, index * LINGER_MS))
+    crowded = finishAgent(crowded, { id: `s${index}`, state: 'stopped', now: index * LINGER_MS + 1 })
+  }
+
+  expect(crowded.evictedStopped).toBe(3)
+  expect(crowded.evictedFailed + crowded.evictedDone).toBe(0)
+  expect(rosterOf(crowded).evictedStopped).toBe(3)
+})
+
+test('state saved by an older version loads: failed rows with aborted or session ended read stopped, other failures stay, a missing count reads 0', () => {
+  const old = (id: string, failReason: string): AgentRow => ({ ...agentNamed(id, 0), state: 'failed', endedAt: 5, segments: [{ state: 'failed', from: 5, to: 5 }], failReason })
+  const saved: AgentStore = { rows: [old('a', 'aborted'), old('b', 'session ended'), old('c', 'error')], main: null, evictedDone: 1, evictedFailed: 2 }
+  const upgraded = upgradeStore(saved)
+
+  expect(upgraded.rows.map(row => row.state)).toEqual(['stopped', 'stopped', 'failed'])
+  expect(upgraded.rows[0]?.segments.at(-1)?.state).toBe('stopped')
+  expect(upgraded.evictedStopped).toBe(0)
+  expect(upgradeStore(upgraded)).toBe(upgraded)
 })

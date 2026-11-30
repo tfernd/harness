@@ -52,11 +52,11 @@ test('an agent that answered and is held by a background command ends as done wh
   expect(gone.tasks?.['a']).toBeUndefined()
 })
 
-test('an agent that was still working when it left the listing is still failed', () => {
+test('an agent that was still working when it left the listing is stopped', () => {
   const working = moveAgent(heldAgent(), { id: 'a', state: 'thinking', command: null, now: 25 })
   const gone = applyListing({ ...working, tasks: {} }, [], 40, new Set(['a']))
 
-  expect(gone.rows[0]?.state).toBe('failed')
+  expect(gone.rows[0]?.state).toBe('stopped')
 })
 
 test('the plugin prefix of an agent type is dropped', () => {

@@ -82,14 +82,16 @@ export const nextLeaveMs = (rows: Iterable<AgentRow>, range: Range, now: number,
   return soonest
 }
 
-export type Counts = { live: number; done: number; failed: number; total: number }
+export type Counts = { live: number; done: number; stopped: number; failed: number; total: number }
 
-export const countAgents = (members: readonly { phase: Phase }[], evicted: { done: number; failed: number } = { done: 0, failed: 0 }): Counts => {
+export const countAgents = (members: readonly { phase: Phase }[], evicted: { done: number; failed: number; stopped?: number } = { done: 0, failed: 0 }): Counts => {
   const live = members.filter(member => member.phase === 'live').length
   const failed = members.filter(member => member.phase === 'failed').length + evicted.failed
   const done = members.filter(member => member.phase === 'done').length + evicted.done
+  const evictedStopped = evicted.stopped ?? 0
+  const stopped = members.filter(member => member.phase === 'stopped').length + evictedStopped
 
-  return { live, failed, done, total: members.length + evicted.done + evicted.failed }
+  return { live, failed, stopped, done, total: members.length + evicted.done + evicted.failed + evictedStopped }
 }
 
 export const stateInSlice = (agent: AgentRow, from: number, to: number, now: number): AgentState | null => {

@@ -51,7 +51,7 @@ export const buildDesktopBand = (view: DesktopView): RenderElement => {
   const palette = paletteOf(input.scheme)
   const colors = bandColorsOf(input.scheme)
   const surface = colors.surface === undefined ? {} : { backgroundColor: colors.surface }
-  const counts = countAgents(input.roster.rows, { done: input.roster.evictedDone, failed: input.roster.evictedFailed })
+  const counts = countAgents(input.roster.rows, { done: input.roster.evictedDone, failed: input.roster.evictedFailed, stopped: input.roster.evictedStopped ?? 0 })
   const arcs = arcsOf(gauges)
   const window = timelineWindowOf({ range: input.range, now, sessionStartedAt: gauges.sessionStartedAt, rows: input.rows.values() })
   const tiles = tilesOf({ roster: input.roster, rows: input.rows, now, window, gauges })
@@ -60,7 +60,7 @@ export const buildDesktopBand = (view: DesktopView): RenderElement => {
   const hasAnswerSinceLoad = gauges.lastCallAt !== null && gauges.lastCallAt >= input.loadedAt
   const isApiBilling = !hasLimits && hasAnswerSinceLoad
   const apiText = isApiBilling ? apiBillingText(spend.tokensIn, spend.tokensOut) : null
-  const hasAgents = input.roster.rows.length + input.roster.evictedDone + input.roster.evictedFailed > 0
+  const hasAgents = input.roster.rows.length + input.roster.evictedDone + input.roster.evictedFailed + (input.roster.evictedStopped ?? 0) > 0
   const hasAgentSpend = hasAgents && spend.agentsUsd > 0
   const showMainEstimate = hasAgentSpend || !spend.main.isFromTotal
   const tilesPerRow = input.columns >= TWO_TILES_MIN_COLUMNS ? 2 : 1
@@ -70,6 +70,7 @@ export const buildDesktopBand = (view: DesktopView): RenderElement => {
     <Box key="counts" flexDirection="row" gap={ITEM_GAP} flexShrink={0}>
       <Text bold dimColor={counts.live === 0} color={palette.run}>{'▶' + counts.live}</Text>
       <Text bold dimColor={counts.done === 0} color={palette.done}>{'✓' + counts.done}</Text>
+      {counts.stopped > 0 ? <Text bold color={palette.muted}>{'■' + counts.stopped}</Text> : null}
       <Text bold dimColor={counts.failed === 0} color={palette.fail}>{'✕' + counts.failed}</Text>
     </Box>
   )
