@@ -22,6 +22,7 @@ ID_TEXT = "Blocked by the harness guard (rule: redirect): project files change t
 SEARCH_CHARS = 40
 COMMIT_TEXT = "Blocked by the harness commit rule (`harness:git`): the subject is too long"
 SENDBACK_TEXT = "Your report breaks the report skill's form in these sections only:\n- Answer: missing: Answer\n- Verdict: missing: Verdict\nSend again."
+MINUTES_PER_DAY = 1440
 PLUGIN_PATH = "uv run --script /x/.claude/plugins/cache/harness/harness/abc123def456/hooks/guard.py"
 
 
@@ -64,8 +65,86 @@ def write_lines(path: Path, entries: list[dict], /) -> None:
     path.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n")
 
 
-def run_script(root: Path, /) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, str(SCRIPT), "--project-dir", str(root / "proj"), "--claude-dir", str(root / "claude"), "--state-dir", str(root / "state"), "--days", "7"]
+def make_agent_entry(kind: str, content: object, days_ago: float, clock: float, /) -> dict:
+    return {"type": kind, "timestamp": stamp(days_ago - clock / MINUTES_PER_DAY), "sessionId": "s1", "message": {"content": content}}
+
+
+def make_agent_entries(brief: str, actions: list[tuple[str, dict, str, float]], days_ago: float, /) -> list[dict]:
+    clock = 0.0
+    entries = [make_agent_entry("user", brief, days_ago, clock)]
+    for number, (name, tool_input, result_text, minutes) in enumerate(actions):
+        if name == "gap":
+            clock += minutes
+            entries.append(make_agent_entry("user", "continue", days_ago, clock))
+            continue
+        clock += 1.0
+        entries.append(make_agent_entry("assistant", [{"type": "tool_use", "id": f"a{number}", "name": name, "input": tool_input}], days_ago, clock))
+        clock += minutes
+        entries.append(make_agent_entry("user", [{"type": "tool_result", "tool_use_id": f"a{number}", "content": result_text}], days_ago, clock))
+    return entries
+
+
+def write_agent(root: Path, session: str, agent_id: str, entries: list[dict], meta: dict | None, /) -> None:
+    slug = "".join(char if char.isalnum() else "-" for char in str(root / "proj"))
+    path = root / "claude" / "projects" / slug / session / "subagents" / f"agent-{agent_id}.jsonl"
+    write_lines(path, entries)
+    if meta is not None:
+        path.with_suffix(".meta.json").write_text(json.dumps(meta))
+
+
+def day_of(days_ago: float, /) -> str:
+    return stamp(days_ago)[:10]
+
+
+def build_doctor_project(root: Path, /) -> None:
+    write = ("Write", {"file_path": "/work/src/a.py", "content": "x"}, "ok", 0.0)
+    check = ("Bash", {"command": "make check"}, "ok", 2.0)
+    longer_check = ("Bash", {"command": "uv run pytest -q"}, "ok", 3.0)
+    looper = make_agent_entries("Goal: x\nJudge: main session\n/h/.claude/plugins/cache/harness/harness/abc123def456/skills/code", [write, check, write, longer_check, write, check], 3)
+    write_agent(root, "main", "aloop", looper, {"agentType": "harness:worker", "description": "build looping"})
+    write_agent(root, "other", "aloop", looper, {"agentType": "harness:worker", "description": "build looping"})
+    commanded = make_agent_entries("Goal: x\nJudge: `make check`", [write, ("Bash", {"command": "make check"}, "ok", 1.0)], 3)
+    write_agent(root, "main", "acmd", commanded, {"agentType": "harness:worker", "description": "build commanded"})
+    waiting = [write, ("Bash", {"command": "flock /tmp/x.lock make build"}, "ok", 4.0), ("Bash", {"command": "sleep 100"}, "Command moved to the background", 2.0), ("gap", {}, "", 30.0)]
+    write_agent(root, "main", "anone", make_agent_entries("Goal: x\n/h/.claude/plugins/cache/harness/harness/999999aaaaaa/skills/code", waiting, 1), {"agentType": "harness:worker", "description": "build waiting"})
+    write_agent(root, "main", "ametaless", make_agent_entries("Goal: y", [("Bash", {"command": "echo a"}, "a", 1.0)], 1), None)
+
+
+def build_wrapper_project(root: Path, /) -> None:
+    write = ("Write", {"file_path": "/work/src/a.py", "content": "x"}, "ok", 0.0)
+    wrapped = ["A=1 uv run pytest", "timeout 60 make test", "nice -n 5 ruff check .", "systemd-run --user --wait -p MemoryMax=1G pytest", "flock /tmp/x.lock pytest", "env FOO=1 time pytest", "/tmp/x/one.sh uv run pytest", "tools/run.sh job make test", "sh -c 'cd a && pytest'", "cd x && make lint && ls", "for x in a b; do LIMIT=10 /tmp/x/one.sh uv run pytest; done", "if true; then make test; fi", "{ pytest; }", "cat <<'EOF' && make lint\nbody\nEOF", "python3 - <<'EOF'\nx\nEOF\nmake check"]
+    unwrapped = ["rg pytest src", 'echo "make test"', "cat <<'EOF'\npytest\nEOF"]
+    actions = [write] + [("Bash", {"command": command}, "ok", 1.0) for command in wrapped + unwrapped]
+    actions.append(("Bash", {"command": "make test", "run_in_background": True}, "started", 1.0))
+    write_agent(root, "main", "awrapped", make_agent_entries("Goal: x", actions, 1), {"agentType": "harness:worker", "description": "wrapped"})
+
+
+def build_lock_project(root: Path, /) -> None:
+    script = root / "proj" / "run.sh"
+    script.write_text("#!/bin/sh\nflock /tmp/x.lock \"$@\"\n")
+    script.chmod(0o755)
+    (root / "proj" / "NOTES.md").write_text("runs go through flock\n")
+    wrapper = root / "scratch" / "proj" / "wrap.sh"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text("#!/bin/sh\nflock /tmp/y.lock \"$@\"\n")
+    (root / "proj" / ".gitignore").write_text("data/\n")
+    ignored = root / "proj" / "data" / "ignored.sh"
+    ignored.parent.mkdir()
+    ignored.write_text("#!/bin/sh\nflock /tmp/z.lock \"$@\"\n")
+    subprocess.run(["git", "init", "-q", str(root / "proj")], check=True)
+    commands = ["./run.sh make build", "cat NOTES.md", "wrap.sh job", "echo run.sh.bak NOTES.md", "rg flock docs", "for x in a; do ./run.sh job; done", "ignored.sh job"]
+    actions = [("Bash", {"command": command}, "ok", 5.0 if index == 0 else 3.0) for index, command in enumerate(commands)]
+    write_agent(root, "main", "alock", make_agent_entries("Goal: x", actions, 1), {"agentType": "harness:worker", "description": "locks"})
+
+
+def build_compare_project(root: Path, /) -> None:
+    for number in range(5):
+        write_agent(root, "main", f"abefore{number}", make_agent_entries("Goal: x\nJudge: main session", [("Bash", {"command": "echo a"}, "a", 1.0)], 5), {"agentType": "harness:worker", "description": "before"})
+        write_agent(root, "main", f"aafter{number}", make_agent_entries("Goal: x\nJudge: main session", [("Bash", {"command": "echo a"}, "a", 2.0)], 1), {"agentType": "harness:worker", "description": "after"})
+
+
+def run_script(root: Path, /, *extra: str) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, str(SCRIPT), "--project-dir", str(root / "proj"), "--claude-dir", str(root / "claude"), "--state-dir", str(root / "state"), "--scratch-dir", str(root / "scratch"), "--days", "7", *extra]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
@@ -154,6 +233,40 @@ def main() -> int:
     build_logged_project(logged)
     result = run_script(logged)
     failures += check("a refusal log is read and named as the source", "source: refusal log refusals.jsonl" in result.stdout and "2 x delete  (main 1, sub-agent 1)" in result.stdout and "echo old" not in result.stdout, result.stdout + result.stderr)
+    failures += check("no sub-agent timing says so", "no sub-agent transcript in the window" in result.stdout, result.stdout)
+    doctor = make_root()
+    build_doctor_project(doctor)
+    result = run_script(doctor, "--compare", day_of(2))
+    out = result.stdout
+    failures += check("doctor exits 0", result.returncode == 0, result.stderr)
+    failures += check("a transcript present twice and one with no meta count once", "4 agents, each transcript counted once" in out, out)
+    failures += check("time per role in minutes, gap named unknown", "harness:worker: 3 agents, model 11.0, tool 14.0, test 8.0, gap 30.0" in out and "gap (unknown: the machine may have been off)" in out, out)
+    failures += check("an agent with no meta is role unknown", "unknown: 1 agents" in out, out)
+    failures += check("longest agent listed with its description", "13.0 harness:worker " + day_of(3) + ": build looping" in out, out)
+    failures += check("a looping worker is counted by loops, grouped by Judge kind and day", f"{day_of(3)}, brief Judge main session: 1 editing agents, 3 loops (3.0 per agent), 3 checks" in out and f"{day_of(3)}, brief Judge command: 1 editing agents, 1 loops (1.0 per agent), 1 checks" in out, out)
+    failures += check("a brief with no Judge groups apart", f"{day_of(1)}, brief Judge none: 1 editing agents, 0 loops (0.0 per agent), 0 checks" in out, out)
+    failures += check("briefs by Judge kind", "3 briefs of agents that edit: no Judge 1, Judge names a command 1, Judge main session 1; 1 other agents need no Judge" in out, out)
+    failures += check("background moves and lock waits are timed, and not told apart from running", "foreground calls moved to the background: 1, 2.0 min" in out and "calls on a lock: 1, 4.0 min, longest 4.0" in out and "cannot be told apart" in out, out)
+    failures += check("a small side gives no verdict", "before " + day_of(2) + ": 2 agents; from " + day_of(2) + ": 2 agents" in out and "one agent decides this" in out.split("active min, median")[1].splitlines()[0] and "no verdict" not in out, out)
+    failures += check("plugin version per side and the compare date caveat", "agents before: abc123def456 x1, unknown x1" in out and "agents after: 999999aaaaaa x1, unknown x1" in out and "not the day each session loaded the rule" in out, out)
+    failures += check("what counts as a check is printed", "a check is a call, foreground or background" in out, out)
+    compared = make_root()
+    build_compare_project(compared)
+    out = run_script(compared, "--compare", day_of(3)).stdout
+    failures += check("a compare shows signed percent and sample sizes, and no verdict text for large sides", "active min, median" in out and "+50%" in out and "5 agents; from" in out and "no verdict" not in out and "judges nothing" in out, out)
+    wrapper_root = make_root()
+    build_wrapper_project(wrapper_root)
+    out = run_script(wrapper_root).stdout
+    failures += check("checks behind wrappers count and rg, echo and heredoc words do not", "brief Judge none: 1 editing agents, 1 loops (1.0 per agent), 16 checks" in out and "test 15.0," in out and "a backgrounded check counts" in out, out)
+    lock_root = make_root()
+    build_lock_project(lock_root)
+    out = run_script(lock_root).stdout
+    failures += check("only tracked or untracked-not-ignored scripts count as locks, by whole word, after a shell keyword too", "calls on a lock: 3, 11.0 min, longest 5.0" in out, out)
+    single = make_root()
+    write_agent(single, "main", "aold", make_agent_entries("Goal: x", [("Bash", {"command": "echo a"}, "a", 1.0)], 5), {"agentType": "harness:worker", "description": "old"})
+    write_agent(single, "main", "anew", make_agent_entries("Goal: x", [("Bash", {"command": "echo a"}, "a", 2.0)], 1), {"agentType": "harness:worker", "description": "new"})
+    out = run_script(single, "--compare", day_of(3)).stdout
+    failures += check("a side with one agent says so in words", "the before side has 1 agent: its numbers are that one agent's alone" in out and "the after side has 1 agent" in out, out)
     empty = make_root()
     result = run_script(empty)
     failures += check("empty project says nothing found and exits 0", result.returncode == 0 and "nothing found" in result.stdout, result.stdout + result.stderr)

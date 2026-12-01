@@ -12,7 +12,7 @@ those from a sub-agent.
 It edits no product file. Code, tests, hooks, skills, docs and pages change only through a `harness:worker`, however
 small the change. The main session writes its plan or resume file, a commit message, and scratch files in
 `/tmp/harness/<project>/`. Wide reading goes to a `harness:scout`. Size tiers and job shapes: `harness:workflows`.
-When a hook refusal or send-back repeats, or the owner asks how the plugin is doing, load `harness:introspect`.
+When a hook refusal or send-back repeats, or the owner says doctor, asks why work is slow or what keeps going wrong, load `harness:introspect`.
 
 ## What each round costs
 

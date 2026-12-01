@@ -127,7 +127,7 @@ commands to find false refusals.
 | Tools | `aws-cli`, `snowflake-cli` | Running those command-line tools safely: what reads, what writes, what to ask first |
 | Check | `testing`, `review` | Writing tests that can fail, reviewing a unit, finding a bug's cause, sweeping a whole repo against itself |
 | Report | `report`, `authoring` | How agents report, and writing a hook, skill or agent |
-| Plugin health | `introspect` | Finds where the plugin got in the way in a project (`bin/harness-introspect`), sorts each into right rule, agent fault or plugin bug, and on the owner's ask drafts an issue or a fix for the plugin's repository without leaking project detail |
+| Doctor | `introspect` | On the owner's ask, shows where agents lose time (`bin/harness-introspect`: time per role, test loops, waiting, refusals, send-backs, before and after a date), says whether the plugin, the project or the agent is at fault, and fixes it on the owner's yes without leaking project detail |
 | Habits | `tool-habits` | Cheap tool calls: batched reads, edits that assert, the whole check chain in one call |
 
 ## Other tools

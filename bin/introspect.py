@@ -12,9 +12,12 @@ import argparse
 import json
 import os
 import re
+import statistics
+import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -27,6 +30,7 @@ COMMIT_CLAUSE_PATTERN = re.compile(r"^\s*(?:\([^)]*\))?:?\s*")
 PLUGIN_PATTERN = re.compile(r"(?i)harness|hooks?\b|skills?\b|guard|(?<![a-z])gate|plugin|(?:skills|hooks|agents|templates)/|SKILL\.md")
 LOG_NAME = "refusals.jsonl"
 ID_CHARS = 8
+VERSION_CHARS = 12
 SEARCH_CHARS = 40
 COMMIT_CLAUSE_CHARS = 50
 SENDBACK_FRICTION_MIN = 4
@@ -47,9 +51,29 @@ DEFAULT_DAYS = 7
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 SCRATCH_PARTS = ("/tmp/", "/.local/state/", "/.claude/", "/.cache/")
 BASH_WRITE_PATTERN = re.compile(r"write_text\(|\.write\(|\bsed\s+-i|\bperl\s+-pi|\bapply_patch\b|\bgit\s+apply\b|>\s*[^\s&|<>]+\s*<<|\btee\s+[^\s|]+\s*<<")
-HEREDOC_PATTERN = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?\n\s*\1\b", re.S)
-CHECK_PATTERN = re.compile(r"(?:^|&&|\|\||;|\n|\(|\bthen\b|\bdo\b)\s*(?:(?:uv\s+run\s+(?:--\S+\s+)*|uvx\s+|npx\s+|python3?\s+-m\s+)*)(?:pytest|make\s+(?:-\S+\s+)*(?:test|check|lint|types?|typecheck|band|cases)|ruff\s+check|ty\s+check|mypy|pyright|tsc|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|check|typecheck)|cargo\s+(?:test|check|clippy)|go\s+(?:test|vet)|\S*(?:run_cases|check_skills|check_leaks)\.py|claude\s+plugin\s+(?:validate|test))\b")
+HEREDOC_PATTERN = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?([^\n]*)\n.*?\n\s*\1\b", re.S)
+CHECK_START_PATTERN = re.compile(r"^(?:(?:uv\s+run\s+(?:--\S+\s+)*|uvx\s+|npx\s+|python3?\s+(?:-m\s+)?)*)(?:\S*/)?(?:pytest|make\s+(?:-\S+\s+)*(?:test|check|lint|types?|typecheck|band|cases)|ruff\s+check|ty\s+check|mypy|pyright|tsc|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|check|typecheck)|cargo\s+(?:test|check|clippy)|go\s+(?:test|vet)|vitest|jest|playwright|eslint|biome\s+check|rubocop|dotnet\s+test|(?:mvn|gradle)\s+test|node\s+--test|\S*(?:run_cases|check_skills|check_leaks)\.py|claude\s+plugin\s+(?:validate|test))\b")
+SHELL_C_PATTERN = re.compile(r"\b(?:ba|z|da)?sh\s+-l?c\s+(?:'([^']*)'|\"([^\"]*)\")")
+QUOTED_PATTERN = re.compile(r"'[^']*'|\"[^\"]*\"")
+SEGMENT_SPLIT_PATTERN = re.compile(r"&&|\|\||[;|\n()&]")
+ENV_ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=\S*")
+FLAG_VALUE_PATTERN = re.compile(r"-.*|\d+[smhd]?|\{\}")
+SHELL_KEYWORDS = frozenset({"do", "then", "else", "elif", "{", "!", "while", "until", "if"})
+PLAIN_WRAPPERS = frozenset({"env", "time", "nice", "xargs", "command", "exec", "nohup", "sudo", "stdbuf", "ionice"})
+SYSTEMD_RUN_VALUE_FLAGS = frozenset({"-u", "-p", "-E", "-G", "-M", "-H"})
+CHECK_NOTE = "  a check is a call, foreground or background, of a test, lint, type or build-check program (pytest, make test, ruff check, tsc, cargo test, ...), also behind env assignments, timeout, nice, systemd-run, flock, env, time, xargs, a path script's arguments and sh -c; rg, echo, cat or a quoted word do not count; a backgrounded check counts as a check and in a loop, but its minutes are not test time, since the call returns at once"
 RHYTHM_MANY_CHECKS = 4
+GAP_LABEL = "gap (unknown: the machine may have been off)"
+LONGEST_LISTED = 5
+MAX_ROWS = 30
+SECONDS_PER_MINUTE = 60
+DESCRIPTION_CHARS = 60
+BACKGROUND_PATTERN = re.compile(r"(?i)moved to the background|running in background")
+JUDGE_LINE_PATTERN = re.compile(r"(?m)^.*Judge.*$")
+JUDGE_NONE_PATTERN = re.compile(r"judge\W{0,3}(?:none|n/a)\b")
+LOCK_SCAN_MAX_BYTES = 200_000
+GIT_TIMEOUT_SECONDS = 20
+LOCK_SCAN_SKIPPED = frozenset({".git", "node_modules", ".venv", "__pycache__"})
 
 
 class Refusal(NamedTuple):
@@ -81,6 +105,31 @@ class ReportNotes(NamedTuple):
     problems: list[str]
     feedback: list[str]
     num_project_items: int
+
+
+class Call(NamedTuple):
+    start: float
+    is_check: bool
+    is_foreground: bool
+    is_lock: bool
+
+
+class AgentStat(NamedTuple):
+    role: str
+    description: str
+    start: float
+    day: str
+    model: float
+    tool: float
+    test: float
+    gap: float
+    edits: int
+    checks: int
+    loops: int
+    judge: str
+    moved: tuple[float, ...]
+    locked: tuple[float, ...]
+    version: str
 
 
 class RuleKey(NamedTuple):
@@ -281,11 +330,51 @@ def is_project_edit(name: str, tool_input: dict, /) -> bool:
     return "/tmp/" not in command
 
 
+def split_command_words(command: str, /) -> list[list[str]]:
+    bare = HEREDOC_PATTERN.sub(r"\2\n", command)
+    segments: list[list[str]] = []
+    for match in SHELL_C_PATTERN.finditer(bare):
+        segments.extend(split_command_words(match.group(1) or match.group(2) or ""))
+    unquoted = QUOTED_PATTERN.sub('""', SHELL_C_PATTERN.sub(" ", bare))
+    segments.extend(words for text in SEGMENT_SPLIT_PATTERN.split(unquoted) if (words := text.split()))
+    return segments
+
+
+def drop_flag_values(words: list[str], /) -> list[str]:
+    rest = words
+    while rest and FLAG_VALUE_PATTERN.fullmatch(rest[0]):
+        rest = rest[1:]
+    return rest
+
+
+def peel_wrappers(words: list[str], /) -> Iterator[list[str]]:
+    rest = words
+    while rest:
+        yield rest
+        word = rest[0]
+        if ENV_ASSIGNMENT_PATTERN.fullmatch(word) or word in SHELL_KEYWORDS:
+            rest = rest[1:]
+        elif word in PLAIN_WRAPPERS or word == "timeout":
+            rest = drop_flag_values(rest[1:])
+        elif word == "flock":
+            rest = drop_flag_values(rest[1:])[1:]
+        elif word == "systemd-run":
+            rest = rest[1:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[2:] if rest[0] in SYSTEMD_RUN_VALUE_FLAGS else rest[1:]
+        elif "/" in word:
+            for index in range(1, len(rest)):
+                yield rest[index:]
+            return
+        else:
+            return
+
+
 def is_check_command(name: str, tool_input: dict, /) -> bool:
-    if name != "Bash" or tool_input.get("run_in_background"):
+    if name != "Bash":
         return False
-    bare = HEREDOC_PATTERN.sub("\n", str(tool_input.get("command") or ""))
-    return CHECK_PATTERN.search(bare) is not None
+    command = str(tool_input.get("command") or "")
+    return any(CHECK_START_PATTERN.match(" ".join(stage)) for words in split_command_words(command) for stage in peel_wrappers(words))
 
 
 def scan_rhythm(path: Path, cutoff: datetime, /) -> Rhythm:
@@ -438,11 +527,274 @@ def describe_source(log: list[Refusal], /) -> str:
     return f"refusal log {LOG_NAME} from {first} (older guard refusals and commit-rule refusals from transcripts)"
 
 
-def make_output(project_name: str, days: int, transcripts: list[Path], scans: list[Scan], notes: ReportNotes, installed: str, log: list[Refusal], rhythms: list[Rhythm], /) -> list[str]:
+def read_meta(path: Path, /) -> dict:
+    try:
+        meta = json.loads(path.with_suffix(".meta.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def classify_judge(brief: str, /) -> str:
+    line = JUDGE_LINE_PATTERN.search(brief)
+    if not line:
+        return "none"
+    text = line.group(0).lower()
+    if "main session" in text:
+        return "main session"
+    return "none" if JUDGE_NONE_PATTERN.search(text) else "command"
+
+
+def is_flock_script(path: Path, /) -> bool:
+    try:
+        if path.stat().st_size > LOCK_SCAN_MAX_BYTES:
+            return False
+        text = path.read_bytes()
+    except OSError:
+        return False
+    return b"flock" in text and (text.startswith(b"#!") or os.access(path, os.X_OK))
+
+
+def walk_project_files(project_dir: Path, /) -> list[Path]:
+    paths: list[Path] = []
+    for folder, subfolders, files in os.walk(project_dir):
+        subfolders[:] = [name for name in subfolders if name not in LOCK_SCAN_SKIPPED]
+        paths.extend(Path(folder) / name for name in files)
+    return paths
+
+
+def list_project_files(project_dir: Path, /) -> list[Path]:
+    try:
+        listed = subprocess.run(["git", "-C", str(project_dir), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, check=True, timeout=GIT_TIMEOUT_SECONDS).stdout
+    except (OSError, subprocess.SubprocessError):
+        return walk_project_files(project_dir)
+    return [project_dir / name for name in listed.decode(errors="replace").split("\0") if name]
+
+
+def find_lock_names(project_dir: Path, scratch_folder: Path, /) -> frozenset[str]:
+    scratch = [path for path in scratch_folder.iterdir() if path.is_file()] if scratch_folder.is_dir() else []
+    return frozenset(path.name for path in [*scratch, *list_project_files(project_dir)] if is_flock_script(path))
+
+
+def is_lock_command(command: str, lock_names: frozenset[str], /) -> bool:
+    return any(stage[0] == "flock" or Path(stage[0]).name in lock_names for words in split_command_words(command) for stage in peel_wrappers(words))
+
+
+def find_agent_files(project_folder: Path, cutoff: datetime, /) -> list[Path]:
+    if not project_folder.is_dir():
+        return []
+    cutoff_seconds = cutoff.timestamp()
+    found: dict[str, Path] = {}
+    for path in sorted(project_folder.glob("*/subagents/**/agent-*.jsonl")):
+        if path.stat().st_mtime >= cutoff_seconds:
+            found.setdefault(path.stem, path)
+    return list(found.values())
+
+
+def scan_agent(path: Path, lock_names: frozenset[str], /) -> AgentStat | None:
+    meta = read_meta(path)
+    calls: dict[str, Call] = {}
+    brief = ""
+    first = previous = None
+    version = ""
+    day = ""
+    model = tool = test = gap = 0.0
+    sequence = ""
+    edits = checks = 0
+    moved: list[float] = []
+    locked: list[float] = []
+    for entry in read_entries(path):
+        stamp = entry.get("timestamp")
+        moment = parse_time(stamp) if isinstance(stamp, str) else 0.0
+        kind = entry.get("type")
+        if not moment or kind not in ("assistant", "user"):
+            continue
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+        results = [block for block in blocks if block.get("type") == "tool_result"]
+        if first is None:
+            first = moment
+            day = str(stamp)[:10]
+        if kind == "user" and not brief and not results:
+            brief = get_text(content)
+        if not version:
+            found = VERSION_PATTERN.search(get_text(content))
+            version = found.group(1)[:VERSION_CHARS] if found else ""
+        if previous is not None:
+            delta = moment - previous
+            if kind == "assistant":
+                model += delta
+            elif results:
+                tool += delta
+            else:
+                gap += delta
+        previous = moment
+        for result in results:
+            call = calls.get(str(result.get("tool_use_id")))
+            if call is None:
+                continue
+            seconds = moment - call.start
+            test += seconds if call.is_check and call.is_foreground else 0.0
+            if call.is_foreground and BACKGROUND_PATTERN.search(get_text(result.get("content"))):
+                moved.append(seconds)
+            if call.is_lock:
+                locked.append(seconds)
+        for block in blocks:
+            if kind != "assistant" or block.get("type") != "tool_use":
+                continue
+            name = str(block.get("name"))
+            tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+            command = str(tool_input.get("command") or "")
+            is_edit = is_project_edit(name, tool_input)
+            is_check = is_check_command(name, tool_input)
+            is_bash = name == "Bash"
+            is_lock = is_bash and is_lock_command(command, lock_names)
+            calls[str(block.get("id"))] = Call(moment, is_check, is_bash and not tool_input.get("run_in_background"), is_lock)
+            sequence += ("E" if is_edit else "") + ("T" if is_check else "")
+            edits += is_edit
+            checks += is_check
+    if first is None:
+        return None
+    return AgentStat(str(meta.get("agentType") or "unknown"), str(meta.get("description") or ""), first, day, model, tool, test, gap, edits, checks, len(re.findall("E+T+", sequence)), classify_judge(brief), tuple(moved), tuple(locked), version or "unknown")
+
+
+def active_seconds(agent: AgentStat, /) -> float:
+    return agent.model + agent.tool
+
+
+def minutes(seconds: float, /) -> str:
+    return f"{seconds / SECONDS_PER_MINUTE:.1f}"
+
+
+def ratio(top: float, bottom: float, /) -> float:
+    return top / bottom if bottom else 0.0
+
+
+def format_roles(agents: list[AgentStat], /) -> list[str]:
+    lines = [f"  minutes per role; {GAP_LABEL}; test is part of tool"]
+    by_role: dict[str, list[AgentStat]] = defaultdict(list)
+    for agent in agents:
+        by_role[agent.role].append(agent)
+    for role, group in sorted(by_role.items(), key=lambda item: -len(item[1])):
+        actives = [active_seconds(agent) for agent in group]
+        totals = [minutes(sum(getattr(agent, field) for agent in group)) for field in ("model", "tool", "test", "gap")]
+        lines.append(f"  {role}: {len(group)} agents, model {totals[0]}, tool {totals[1]}, test {totals[2]}, gap {totals[3]} | active median {minutes(statistics.median(actives))}, longest {minutes(max(actives))}")
+    lines.append("  longest agents (active minutes):")
+    for agent in sorted(agents, key=lambda item: -active_seconds(item))[:LONGEST_LISTED]:
+        lines.append(f"    {minutes(active_seconds(agent))} {agent.role} {agent.day}: {cut(agent.description, limit=DESCRIPTION_CHARS)}")
+    return lines
+
+
+def format_loops(agents: list[AgentStat], /) -> list[str]:
+    groups: dict[tuple[str, str], list[AgentStat]] = defaultdict(list)
+    for agent in agents:
+        if agent.edits:
+            groups[(agent.day, agent.judge)].append(agent)
+    lines = []
+    for (day, judge), group in sorted(groups.items())[:MAX_ROWS]:
+        loops = sum(agent.loops for agent in group)
+        checks = sum(agent.checks for agent in group)
+        lines.append(f"  {day}, brief Judge {judge}: {len(group)} editing agents, {loops} loops ({loops / len(group):.1f} per agent), {checks} checks")
+    return lines
+
+
+def format_waiting(agents: list[AgentStat], /) -> list[str]:
+    moved = [seconds for agent in agents for seconds in agent.moved]
+    locked = [seconds for agent in agents for seconds in agent.locked]
+    lines = [f"  foreground calls moved to the background: {len(moved)}, {minutes(sum(moved))} min"]
+    lines.append(f"  calls on a lock: {len(locked)}, {minutes(sum(locked))} min" + (f", longest {minutes(max(locked))}" if locked else ""))
+    lines.append("  waiting and running cannot be told apart in a transcript: these minutes hold both")
+    return lines
+
+
+def format_briefs(agents: list[AgentStat], /) -> list[str]:
+    editing = [agent for agent in agents if agent.edits]
+    kinds = Counter(agent.judge for agent in editing)
+    return [f"  {len(editing)} briefs of agents that edit: no Judge {kinds['none']}, Judge names a command {kinds['command']}, Judge main session {kinds['main session']}; {len(agents) - len(editing)} other agents need no Judge and are not counted"]
+
+
+def count_per_agent(field: str, /) -> Callable[[list[AgentStat]], float]:
+    return lambda side: ratio(sum(len(getattr(agent, field)) for agent in side), len(side))
+
+
+COMPARE_METRICS: tuple[tuple[str, Callable[[list[AgentStat]], float]], ...] = (
+    ("active min, median", lambda side: statistics.median([active_seconds(agent) for agent in side]) / SECONDS_PER_MINUTE if side else 0.0),
+    ("test share of active, %", lambda side: 100 * ratio(sum(agent.test for agent in side), sum(active_seconds(agent) for agent in side))),
+    ("loops per editing agent", lambda side: ratio(sum(agent.loops for agent in side), len([agent for agent in side if agent.edits]))),
+    ("checks per agent", lambda side: ratio(sum(agent.checks for agent in side), len(side))),
+    ("moved to background per agent", count_per_agent("moved")),
+    ("lock minutes per agent", lambda side: ratio(sum(sum(agent.locked) for agent in side), len(side)) / SECONDS_PER_MINUTE),
+    ("gap minutes per agent", lambda side: ratio(sum(agent.gap for agent in side), len(side)) / SECONDS_PER_MINUTE),
+    ("editing briefs with no Judge, %", lambda side: 100 * ratio(len([agent for agent in side if agent.edits and agent.judge == "none"]), len([agent for agent in side if agent.edits]))),
+)
+
+
+def format_change(before: float, after: float, /) -> str:
+    return f"{100 * (after - before) / before:+.0f}%" if before else "n/a"
+
+
+def sign(value: float, /) -> int:
+    rounded = round(value, 6)
+    return (rounded > 0) - (rounded < 0)
+
+
+def is_decided_by_one_agent(metric: Callable[[list[AgentStat]], float], before: list[AgentStat], after: list[AgentStat], /) -> bool:
+    full = sign(metric(after) - metric(before))
+    without_before = [before[:index] + before[index + 1 :] for index in range(len(before)) if len(before) > 1]
+    without_after = [after[:index] + after[index + 1 :] for index in range(len(after)) if len(after) > 1]
+    return any(sign(metric(after) - metric(rest)) != full for rest in without_before) or any(sign(metric(rest) - metric(before)) != full for rest in without_after)
+
+
+def format_side_versions(name: str, side: list[AgentStat], /) -> str:
+    counts = Counter(agent.version for agent in side)
+    return f"  plugin version of the agents {name}: " + (", ".join(f"{version} x{count}" for version, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:MAX_LINES_PER_SECTION]) or "none")
+
+
+def format_compare(agents: list[AgentStat], date: str, /) -> list[str]:
+    before = [agent for agent in agents if agent.day < date]
+    after = [agent for agent in agents if agent.day >= date]
+    lines = [f"  before {date}: {len(before)} agents; from {date}: {len(after)} agents", f"  {'metric':32} {'before':>8} {'after':>8} {'change':>8}"]
+    for label, metric in COMPARE_METRICS:
+        note = "  one agent decides this" if is_decided_by_one_agent(metric, before, after) else ""
+        lines.append(f"  {label:32} {metric(before):8.1f} {metric(after):8.1f} {format_change(metric(before), metric(after)):>8}{note}")
+    for name, side in (("before", before), ("after", after)):
+        if len(side) <= 1:
+            lines.append(f"  the {name} side has {len(side)} agent{'' if len(side) == 1 else 's'}: its numbers are that one agent's alone")
+    lines.append(format_side_versions("before", before))
+    lines.append(format_side_versions("after", after))
+    lines.append(f"  {date} is the day an agent started, not the day each session loaded the rule: an agent may have run under an older plugin version (see the versions above)")
+    lines.append("  the script judges nothing: read each change against the sample sizes above")
+    return lines
+
+
+def is_in_agent_window(agent: AgentStat, since: float, until: str, /) -> bool:
+    return agent.start >= since and (not until or agent.day < until)
+
+
+def format_agent_sections(agents: list[AgentStat], compare: str, /) -> list[str]:
+    if not agents:
+        return ["== sub-agents: no sub-agent transcript in the window"]
+    lines = [f"== time per role ({len(agents)} agents, each transcript counted once)"]
+    lines.extend(format_roles(agents))
+    lines.append("== loops (edit then check, editing agents, by day and the brief's Judge line)")
+    lines.append(CHECK_NOTE)
+    lines.extend(format_loops(agents))
+    lines.append("== waiting")
+    lines.extend(format_waiting(agents))
+    lines.append("== briefs")
+    lines.extend(format_briefs(agents))
+    if compare:
+        lines.append(f"== compare around {compare}")
+        lines.extend(format_compare(agents, compare))
+    return lines
+
+
+def make_output(project_name: str, days: int, transcripts: list[Path], scans: list[Scan], notes: ReportNotes, installed: str, log: list[Refusal], rhythms: list[Rhythm], agents: list[AgentStat], compare: str, /) -> list[str]:
     refusals = merge_log_refusals(log, [refusal for scan in scans for refusal in scan.refusals])
     sendbacks = [sendback for scan in scans for sendback in scan.sendbacks]
     stops = Counter(text for scan in scans for text in scan.stop_blocks)
-    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms)):
+    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents):
         return [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts: nothing found"]
     lines = [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts"]
     lines.append(f"== guard and commit refusals: {len(refusals)}")
@@ -467,6 +819,7 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
     lines.extend(format_rhythm(rhythms))
     lines.append("== plugin version")
     lines.extend(format_versions(scans, installed))
+    lines.extend(format_agent_sections(agents, compare))
     return lines
 
 
@@ -476,16 +829,24 @@ def main() -> int:
     parser.add_argument("--project-dir", type=Path, default=Path.cwd(), help="the project folder; its name picks the state folder, its path the transcript folder")
     parser.add_argument("--claude-dir", type=Path, default=Path.home() / ".claude", help="the Claude Code folder")
     parser.add_argument("--state-dir", type=Path, default=Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "harness", help="the plugin state folder")
+    parser.add_argument("--scratch-dir", type=Path, default=Path(tempfile.gettempdir()) / "harness", help="the scratch folder whose <project> subfolder is scanned for lock wrappers")
+    parser.add_argument("--since", help="first day (YYYY-MM-DD) of the window; replaces --days")
+    parser.add_argument("--until", default="", help="last day excluded (YYYY-MM-DD), for the sub-agent sections")
+    parser.add_argument("--compare", default="", help="a date (YYYY-MM-DD): the sub-agent numbers before and after it, side by side")
     arguments = parser.parse_args()
-    cutoff = datetime.now(timezone.utc) - timedelta(days=arguments.days)
+    cutoff = datetime.fromisoformat(arguments.since).replace(tzinfo=timezone.utc) if arguments.since else datetime.now(timezone.utc) - timedelta(days=arguments.days)
     project_dir = arguments.project_dir.resolve()
     transcripts = find_transcripts(arguments.claude_dir / "projects" / make_slug(project_dir), cutoff)
     scans = [scan_transcript(path, cutoff) for path in transcripts]
     rhythms = [scan_rhythm(path, cutoff) for path in transcripts]
+    agent_files = find_agent_files(arguments.claude_dir / "projects" / make_slug(project_dir), cutoff)
+    lock_names = find_lock_names(project_dir, arguments.scratch_dir / project_dir.name)
+    scanned = [agent for path in agent_files if (agent := scan_agent(path, lock_names)) is not None]
+    agents = [agent for agent in scanned if is_in_agent_window(agent, cutoff.timestamp(), arguments.until)]
     notes = read_report_notes(arguments.state_dir / project_dir.name / "reports", cutoff)
     log = read_refusal_log(arguments.state_dir / project_dir.name / LOG_NAME, cutoff)
     installed = read_installed_version(arguments.claude_dir)
-    print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms)))
+    print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms, agents, arguments.compare)))
     return 0
 
 
