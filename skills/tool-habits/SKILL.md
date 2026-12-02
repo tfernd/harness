@@ -38,7 +38,7 @@ call needs the previous result, and run a long check in the background.
   the project's own gates once, later, at a checkpoint, even after one fails, output to a file
   (recipe: the batch). `AGENTS.md` wins over this skill when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one. A check
   that cannot run for want of a tool is said, not skipped.
-- A sub-agent fixes every failure of that run in one pass, runs the batch once more and reports what stands (`partial` with the failing cause when still red). A worker does not loop: when the same check fails again with no new fact, it reports what stands and the cause. The main session's checkpoint limit is in `harness:orchestrator`. One extra seam
+- A sub-agent fixes every failure of that run in one pass, runs the batch once more and reports what stands (`partial` with the failing cause when still red). A worker does not loop: when the same check fails again with no new fact, it reports what stands and the cause. One extra seam
   only where a later file depends on an earlier file's behaviour, not its signature. A heavy run that is the job itself runs once, in the
   background.
 - The project's Python runs through `uv run python`, its linter through `uvx ruff` when `ruff` is not on PATH.
