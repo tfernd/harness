@@ -51,6 +51,8 @@ DEFAULTS: dict = {
         "*.mk": ["harness:code-make"],
         "*.sh": ["harness:code-shell"],
         "*.bash": ["harness:code-shell"],
+        "*.wl": ["harness:code-mathematica"],
+        "*.wls": ["harness:code-mathematica"],
         "tests/*.py": ["harness:testing", "harness:code-python"],
     },
 }

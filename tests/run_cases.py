@@ -2452,7 +2452,7 @@ SKILL_GATE_CASES = (
     skill_gate("skill gate: a skill the plugin lacks gets a note", "app.py", True, "Harness skill note: harness:code-python", context_lacks="Harness skill text:", plugin_root="project/plug"),
     skill_gate("skill gate: a name with a path is no skill", "app.py", True, "Harness skill note: harness:../x", context_lacks="Harness skill text:", config={"skill_gate": {"*.py": ["harness:../x"]}}),
     *(skill_gate(f"skill gate: {path} needs {skill} by default", path, True, skill, config=None)
-      for path, skill in (("q/a.sql", "harness:code-sql"), ("a.yaml", "harness:code-yaml"), ("ci/a.yml", "harness:code-yaml"), ("Makefile", "harness:code-make"), ("sub/GNUmakefile", "harness:code-make"), ("rules.mk", "harness:code-make"))),
+      for path, skill in (("q/a.sql", "harness:code-sql"), ("proofs/a.wls", "harness:code-mathematica"), ("lib/a.wl", "harness:code-mathematica"), ("a.yaml", "harness:code-yaml"), ("ci/a.yml", "harness:code-yaml"), ("Makefile", "harness:code-make"), ("sub/GNUmakefile", "harness:code-make"), ("rules.mk", "harness:code-make"))),
     skill_gate("skill gate: one note per missing skill", "app.py", True, "harness:code-html-css", config={"skill_gate": {"*.py": ["harness:code-python", "harness:code-html-css"]}}, main=("code-python",)),
 )
 

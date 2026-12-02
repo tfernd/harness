@@ -70,7 +70,7 @@ SNIPPET = 60
 SNIPPET_LEAD = 20
 SINGLE_SLOTS = ("pyramid", "panels")
 SKILL_MENTION = re.compile(r"harness:([a-z][a-z0-9-]*)")
-CODE_SKILLS = ("code-python", "code-js", "code-html-css", "code-shell", "code-make", "code-yaml", "code-terraform", "code-sql", "git")
+CODE_SKILLS = ("code-python", "code-js", "code-html-css", "code-shell", "code-make", "code-yaml", "code-terraform", "code-sql", "code-mathematica", "git")
 HOOK_WIRES = (
     ("context.py", "start text for all", "inject", ("main", "agents", "skill:tool-habits", "skill:orchestrator", "skill:report")),
     ("skill_gate.py", "language rules on edit", "inject", tuple(f"skill:{name}" for name in CODE_SKILLS)),
@@ -273,7 +273,7 @@ SKILL_KINDS = (
     Kind(
         "Build",
         "Write code, commits and pages.",
-        ("code-python", "code-js", "code-html-css", "code-shell", "code-terraform", "code-sql", "code-yaml", "code-make", "code-tensor", "code", "git", "design"),
+        ("code-python", "code-js", "code-html-css", "code-shell", "code-terraform", "code-sql", "code-yaml", "code-make", "code-mathematica", "code-tensor", "code", "git", "design"),
     ),
     Kind("Show", "A visual before the closing status.", ("visuals",)),
     Kind("Tools", "Run a command-line tool without breaking an account.", ("aws-cli", "snowflake-cli")),

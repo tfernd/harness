@@ -6,7 +6,7 @@ description: Rules for code in every language - no comments or docstrings, names
 # Code
 
 Language rules: `harness:code-python`, `harness:code-js`, `harness:code-html-css`, `harness:code-terraform`,
-`harness:code-shell`, `harness:code-sql`, `harness:code-yaml`, `harness:code-make`. Casing and idiom per language:
+`harness:code-shell`, `harness:code-sql`, `harness:code-yaml`, `harness:code-make`, `harness:code-mathematica`. Casing and idiom per language:
 `references/languages.md`. Moving, renaming, splitting or merging code: `references/refactor.md`.
 
 ## No comments, no docstrings
