@@ -55,7 +55,7 @@ Spawn a role by name. A generic agent (`general-purpose`, `Explore`, `Plan`, no 
 checks its report.
 
 Haiku is for narrow, mechanical work whose result a person or a script can check. Sonnet is for edits and judgement.
-Opus is the step-up; no role runs on it by default. Lower effort before changing model. A role's model is set in
+Opus is the step-up; no role runs on it by default. Raise effort before changing model, and only when the owner asks ("The brief"). A role's model is set in
 `agents/<name>.md` (`model:`); change this table in the same edit.
 
 A brief steps a worker down to Haiku when every change is an exact rewrite with no judgement. It steps one agent up
@@ -69,12 +69,13 @@ A brief states the outcome and the judge, not how to build it. The role's own fi
 agent reads, edits, checks and reports, so a brief repeats none of that. One spawn, one question or one change:
 one outcome per brief. A Goal that lists several results is several briefs, on different files.
 
-The Goal's wording sets how much the agent thinks, so word it for the job, and never give a token, turn or time limit.
-Open building work: ambitious about the result (the best version of the thing) and naming everything that matters,
-cost included ("as few parts as that takes"), since an agent buys what the goal names with whatever it leaves out; ask
-for a rough working version first, then improvement on it. A small closed job: plain wording. Never timid wording
-("just try", "if you can") and never praise of the agent. "It cannot be done, because ..." and "the evidence does not
-show it" are valid results, and the Goal says so.
+Every Goal is plain: the outcome and everything that matters for it, cost included ("as few parts as that takes"),
+since an agent buys what the Goal names with whatever it leaves out. Open work asks for a rough working version first,
+then improvement on it. Never ambition words ("the best ever", "ultimate"), praise of the agent, timid wording ("just
+try", "if you can"), or a token, turn or time limit. "It cannot be done, because ..." and "the evidence does not show
+it" are valid results, and the Goal says so. Depth of thought is the reasoning effort, never wording: each role runs at
+its default, and the main session passes a higher `effort` on a spawn only when the owner asks (for a job, a role or a
+project's `AGENTS.md`), saying so in one line.
 
 ```
 Role:   the role, and any change to it (a model step, a lens) with its why
