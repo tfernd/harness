@@ -2,6 +2,7 @@ import type { Gauges, NamedLimit } from '../types'
 
 import type { ArcId, Tone } from './desktop-theme'
 import { formatTokens } from './format'
+import { compactionTextOf } from './gauges'
 
 export const HIGH_PERCENT = 80
 export const CRITICAL_PERCENT = 95
@@ -35,7 +36,12 @@ export const otherLimitShortOf = (kind: string): string => {
 const otherArcs = (limits: readonly NamedLimit[]): Arc[] =>
   limits.filter(limit => !isKnownKind(limit.kind)).map(limit => ({ id: 'other', key: 'other-' + limit.kind, name: limit.name, short: otherLimitShortOf(limit.kind), percent: limit.percent, resetsAt: limit.resetsAt, usage: null }))
 
-const contextUsageOf = (gauges: Gauges): string | null => (gauges.contextTokens !== null && gauges.contextWindow !== null ? formatTokens(gauges.contextTokens) + ' of ' + formatTokens(gauges.contextWindow) : null)
+const contextUsageOf = (gauges: Gauges): string | null => {
+  const used = gauges.contextTokens !== null && gauges.contextWindow !== null ? formatTokens(gauges.contextTokens) + ' of ' + formatTokens(gauges.contextWindow) : ''
+  const parts = [used, compactionTextOf(gauges)].filter(part => part !== '')
+
+  return parts.length === 0 ? null : parts.join(' ')
+}
 
 const contextArc = (gauges: Gauges): Arc[] => (gauges.contextPercent === null ? [] : [{ id: 'context', key: 'context', name: 'Context', short: 'Ctx', percent: gauges.contextPercent, resetsAt: null, usage: contextUsageOf(gauges) }])
 

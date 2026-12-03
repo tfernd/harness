@@ -53,6 +53,7 @@ export type Gauges = {
   contextTokens: number | null
   contextWindow: number | null
   compactedFrom: number | null
+  compactions: number
   cachePercent: number | null
   fiveHour: Limit | null
   sevenDay: Limit | null
@@ -74,6 +75,7 @@ declare module 'claude-code' {
       roster: Shaped<Roster>
       gauges: Shaped<Gauges>
       turnStartedAt: number | null
+      promptAt: number | null
       scheme: ThemeSetting
     }
   }

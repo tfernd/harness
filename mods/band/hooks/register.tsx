@@ -26,9 +26,12 @@ const range = atom({ plugin: 'harness-band', key: 'range' } as const, '1m')
 const foldedGroups = atom({ plugin: 'harness-band', key: 'foldedGroups' } as const, [], { shape: 'foldedGroups-2' })
 const agents = atom({ plugin: 'harness-band', key: 'agents' } as const, EMPTY_STORE, { shape: 'agents-3' })
 const roster = atom({ plugin: 'harness-band', key: 'roster' } as const, EMPTY_ROSTER, { shape: 'roster-1' })
-const gauges = atom({ plugin: 'harness-band', key: 'gauges' } as const, EMPTY_GAUGES, { shape: 'gauges-3' })
+const gauges = atom({ plugin: 'harness-band', key: 'gauges' } as const, EMPTY_GAUGES, { shape: 'gauges-4' })
 const turnStartedAt = atom({ plugin: 'harness-band', key: 'turnStartedAt' } as const, null)
+const promptAt = atom({ plugin: 'harness-band', key: 'promptAt' } as const, null)
 const scheme = atom({ plugin: 'harness-band', key: 'scheme' } as const, 'light')
+
+const isOwnerPrompt = (text: string): boolean => !text.includes('<task-notification>') && !text.includes('<agent-message ')
 
 const describeCall = (call: { tool: string } & Record<string, unknown>): string => {
   const command = call['command']
@@ -518,6 +521,11 @@ export const register: Register = on => {
     if (event.agentId === undefined) {
       const now = await $.clock.now()
       await update($, turnStartedAt, () => now)
+
+      if (isOwnerPrompt(event.text)) {
+        await update($, promptAt, () => now)
+      }
+
       await setMainActivity($, runtime, { activity: { state: 'thinking', command: null } })
     } else {
       await setAgentState($, runtime, { id: event.agentId, state: 'thinking', command: null })
@@ -643,7 +651,7 @@ export const register: Register = on => {
     startClocks($, runtime)
     const ui = $.ui.resolve(event)
     const hasRaster = 'Raster' in ui
-    const [folded, rangeValue, groups, rosterValue, gaugeValues, startedAt, schemeValue] = await Promise.all([read($, isFolded), read($, range), read($, foldedGroups), read($, roster), read($, gauges), read($, turnStartedAt), read($, scheme)])
+    const [folded, rangeValue, groups, rosterValue, gaugeValues, startedAt, promptValue, schemeValue] = await Promise.all([read($, isFolded), read($, range), read($, foldedGroups), read($, roster), read($, gauges), read($, turnStartedAt), read($, promptAt), read($, scheme)])
     const store = hasRaster ? runtime.store : upgradeStore(await read($, agents))
     const now = await $.clock.now()
     runtime.loadedAt ??= now
@@ -667,6 +675,7 @@ export const register: Register = on => {
         gauges: gaugeValues,
         isWorking: event.props.isWorking,
         turnStartedAt: startedAt,
+        promptAt: promptValue,
         scheme: schemeValue,
         loadedAt: runtime.loadedAt,
       }
@@ -692,6 +701,7 @@ export const register: Register = on => {
       gauges: gaugeValues,
       isWorking: event.props.isWorking,
       turnStartedAt: startedAt,
+      promptAt: promptValue,
       scheme: terminalSchemeOf(schemeValue),
       actions,
     }

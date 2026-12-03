@@ -94,6 +94,22 @@ export const countAgents = (members: readonly { phase: Phase }[], evicted: { don
   return { live, failed, stopped, done, total: members.length + evicted.done + evicted.failed + evictedStopped }
 }
 
+export type Batch = { back: number; launched: number }
+
+const BACK_STATES: readonly AgentState[] = ['done', 'failed', 'stopped']
+
+export const batchOf = (rows: Iterable<AgentRow>, promptAt: number | null): Batch | null => {
+  if (promptAt === null) {
+    return null
+  }
+
+  const launched = [...rows].filter(row => row.id !== MAIN_ID && row.startedAt >= promptAt)
+
+  return launched.length === 0 ? null : { back: launched.filter(row => BACK_STATES.includes(row.state)).length, launched: launched.length }
+}
+
+export const batchTextOf = (batch: Batch | null): string | null => (batch === null ? null : `${batch.back}/${batch.launched} back`)
+
 export const stateInSlice = (agent: AgentRow, from: number, to: number, now: number): AgentState | null => {
   if (agent.endedAt !== null && agent.endedAt >= from && agent.endedAt < to) {
     return agent.state

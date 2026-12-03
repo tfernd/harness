@@ -2,7 +2,8 @@ import type { Color, Elements, RenderElement } from 'claude-code'
 
 import type { AgentRow, AgentState, Gauges, Phase, Range, Roster, Scheme } from '../types'
 
-import { type BandPartName, FOLDED_RANGE, RANGES, countAgents, earliestStart, groupAgents, splitByWindow, tracedRows, layoutBand, partWidth, windowFor } from './layout'
+import { compactionTextOf } from './gauges'
+import { type BandPartName, FOLDED_RANGE, batchOf, batchTextOf, RANGES, countAgents, earliestStart, groupAgents, splitByWindow, tracedRows, layoutBand, partWidth, windowFor } from './layout'
 import { STATE_ICON, MAIN_ID, MAIN_LABEL, MAIN_STATE_WORD, stateWordOf } from './model'
 import { barText, formatClock, formatReset, formatShort, formatTokens } from './format'
 import { type Frame, type Grid, type Palette, type TextAlign, type TextSpan, PALETTES, encodeGrid, frameAt, hexOf, laneColors, paintLanes, paintTextRows, paintTraces, runsOf } from './paint'
@@ -31,6 +32,7 @@ export type ViewInput = {
   gauges: Gauges
   isWorking: boolean
   turnStartedAt: number | null
+  promptAt: number | null
   scheme: Scheme
   actions: Actions
 }
@@ -79,6 +81,7 @@ export const buildBand = (input: ViewInput, painters: Map<string, Painter>): Ren
   const palette: Palette = PALETTES[input.scheme]
   const startFrame = frameAt(input.now)
   const counts = countAgents(input.roster.rows, { done: input.roster.evictedDone, failed: input.roster.evictedFailed, stopped: input.roster.evictedStopped ?? 0 })
+  const batchText = batchTextOf(batchOf(input.rows.values(), input.promptAt))
   const liveRoster = tracedRows(input.roster.rows, input.rows, input.now)
   const innerColumns = Math.max(1, input.columns - BORDER_COLUMNS)
   const sessionStart = input.gauges.sessionStartedAt ?? input.now
@@ -192,7 +195,8 @@ export const buildBand = (input: ViewInput, painters: Map<string, Painter>): Ren
 
     if (name === 'context' && gauges.contextPercent !== null) {
       const used = gauges.contextTokens !== null && gauges.contextWindow !== null ? `${formatTokens(gauges.contextTokens)}/${formatTokens(gauges.contextWindow)}` : ''
-      const from = gauges.compactedFrom !== null ? ` ↻${formatTokens(gauges.compactedFrom)}` : ''
+      const compaction = compactionTextOf(gauges)
+      const from = compaction === '' ? '' : ` ${compaction}`
       const detail = hasDetail && `${used}${from}` !== '' ? <Text dimColor>{` ${used}${from}`}</Text> : null
 
       return gauge(name, 'ctx', gauges.contextPercent, detail, hasDetail, levelColor(gauges.contextPercent))
@@ -220,6 +224,7 @@ export const buildBand = (input: ViewInput, painters: Map<string, Painter>): Ren
             <Text color={counts.failed > 0 ? 'error' : undefined} dimColor={counts.failed === 0}>{`✕${counts.failed}`}</Text>
             <Text dimColor>{`Σ${counts.total}`}</Text>
           </Box>
+          {batchText === null ? null : <Text dimColor>{batchText}</Text>}
         </Box>
       )
     }

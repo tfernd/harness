@@ -10,7 +10,7 @@ import { GUTTER_BAR_WIDTH, MINI_LANE_CELLS, STRIP_HEIGHT, barSvg, miniLanesSvg, 
 import { type Ghost, type Tile, MINI_LANES_RANGE, TIMELINE_RANGES, mainEstimateLabelOf, miniLaneRowsOf, rangeLabelOf, spendOf, tilesOf, timelineWindowOf } from './desktop'
 import { formatUsd } from './cost'
 import { formatTokens } from './format'
-import { countAgents, windowFor } from './layout'
+import { batchOf, batchTextOf, countAgents, windowFor } from './layout'
 import type { SvgInput } from './svg-band'
 import { bandColorsOf } from './svg-theme'
 import type { Actions } from './view'
@@ -66,12 +66,15 @@ export const buildDesktopBand = (view: DesktopView): RenderElement => {
   const tilesPerRow = input.columns >= TWO_TILES_MIN_COLUMNS ? 2 : 1
   const tileWidth = tilesPerRow === 2 ? '50%' : undefined
 
+  const batchText = batchTextOf(batchOf(input.rows.values(), input.promptAt))
+
   const countsBox = () => (
     <Box key="counts" flexDirection="row" gap={ITEM_GAP} flexShrink={0}>
       <Text bold dimColor={counts.live === 0} color={palette.run}>{'▶' + counts.live}</Text>
       <Text bold dimColor={counts.done === 0} color={palette.done}>{'✓' + counts.done}</Text>
       {counts.stopped > 0 ? <Text bold color={palette.muted}>{'■' + counts.stopped}</Text> : null}
       <Text bold dimColor={counts.failed === 0} color={palette.fail}>{'✕' + counts.failed}</Text>
+      {batchText === null ? null : <Text dimColor>{batchText}</Text>}
     </Box>
   )
 

@@ -2,11 +2,14 @@ import type { SessionContextUsage, SessionRateLimit, TurnUsage } from 'claude-co
 
 import type { Gauges, Limit, NamedLimit } from '../types'
 
+import { formatTokens } from './format'
+
 export const EMPTY_GAUGES: Gauges = {
   contextPercent: null,
   contextTokens: null,
   contextWindow: null,
   compactedFrom: null,
+  compactions: 0,
   cachePercent: null,
   fiveHour: null,
   sevenDay: null,
@@ -81,7 +84,18 @@ export const withTurn = (gauges: Gauges): Gauges => ({ ...gauges, turns: gauges.
 export const withCompaction = (gauges: Gauges, tokensBefore: number | undefined): Gauges => ({
   ...gauges,
   compactedFrom: tokensBefore ?? gauges.compactedFrom,
+  compactions: gauges.compactions + 1,
 })
+
+export const compactionTextOf = (gauges: Gauges): string => {
+  if (gauges.compactions === 0 && gauges.compactedFrom === null) {
+    return ''
+  }
+
+  const from = gauges.compactedFrom === null ? '↻' : `↻${formatTokens(gauges.compactedFrom)}`
+
+  return gauges.compactions === 0 ? from : `${from} ×${gauges.compactions}`
+}
 
 export const isSameGauges = (left: Gauges, right: Gauges): boolean => JSON.stringify(left) === JSON.stringify(right)
 

@@ -12,6 +12,7 @@ export type SvgInput = {
   gauges: Gauges
   isWorking: boolean
   turnStartedAt: number | null
+  promptAt: number | null
   scheme: ThemeSetting
   loadedAt: number
 }

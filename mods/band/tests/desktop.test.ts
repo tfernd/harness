@@ -3,7 +3,9 @@ import { expect, test } from 'claude-code/testing'
 import type { AgentRow } from '../types'
 
 import { MODEL_PRICES, estimateCostUsd, formatUsd } from '../hooks/cost'
-import { EMPTY_GAUGES, limitNameOf, namedLimitsOf, withUsage } from '../hooks/gauges'
+import { arcsOf } from '../hooks/arcs'
+import { EMPTY_GAUGES, compactionTextOf, limitNameOf, namedLimitsOf, withCompaction, withUsage } from '../hooks/gauges'
+import { batchOf, batchTextOf } from '../hooks/layout'
 import { bandRefreshMs, timelineWindowOf } from '../hooks/desktop'
 import { EMPTY_ROSTER, EMPTY_STORE, MAIN_ID, recordTurnUsage } from '../hooks/model'
 
@@ -88,4 +90,38 @@ test('the band refreshes every 5 s while anything is live and not at all when id
   expect(bandRefreshMs(base)).toBeNull()
   expect(bandRefreshMs({ ...base, isWorking: true })).toBe(5000)
   expect(bandRefreshMs(live)).toBe(5000)
+})
+
+test('each compaction adds one to the count, whether or not the size before is known, and the text shows size and count', () => {
+  const once = withCompaction(EMPTY_GAUGES, 133_000)
+  const twice = withCompaction(once, undefined)
+  const many = Array.from({ length: 31 }, (_, index) => index).reduce(gauges => withCompaction(gauges, 133_000), EMPTY_GAUGES)
+
+  expect([EMPTY_GAUGES.compactions, once.compactions, twice.compactions, many.compactions]).toEqual([0, 1, 2, 31])
+  expect(twice.compactedFrom).toBe(133_000)
+  expect(compactionTextOf(EMPTY_GAUGES)).toBe('')
+  expect(compactionTextOf(once)).toBe('↻133k ×1')
+  expect(compactionTextOf(many)).toBe('↻133k ×31')
+  expect(compactionTextOf(withCompaction(EMPTY_GAUGES, undefined))).toBe('↻ ×1')
+})
+
+test('the context arc carries the compaction text next to its usage and alone when the usage is unknown', () => {
+  const gauges = { ...withCompaction(EMPTY_GAUGES, 133_000), contextPercent: 28, contextTokens: 56_000, contextWindow: 200_000 }
+  const withoutUsage = { ...gauges, contextTokens: null }
+
+  expect(arcsOf(gauges).at(-1)?.usage).toBe('56k of 200k ↻133k ×1')
+  expect(arcsOf(withoutUsage).at(-1)?.usage).toBe('↻133k ×1')
+  expect(arcsOf({ ...gauges, compactions: 0, compactedFrom: null }).at(-1)?.usage).toBe('56k of 200k')
+})
+
+test('the batch counts agents launched since the owner prompt that have ended, and hides when none was launched', () => {
+  const PROMPT = NOW - 10 * MINUTE
+  const row = (id: string, startedAt: number, state: AgentRow['state']): AgentRow => ({ id, label: id, group: 'direct', groupLabel: 'direct', state, command: null, startedAt, endedAt: null, segments: [] })
+  const rows = [row(MAIN_ID, PROMPT - HOUR, 'thinking'), row('old', PROMPT - 1, 'done'), row('a', PROMPT, 'done'), row('b', PROMPT + MINUTE, 'failed'), row('c', PROMPT + MINUTE, 'stopped'), row('d', PROMPT + 2 * MINUTE, 'thinking')]
+
+  expect(batchOf(rows, PROMPT)).toEqual({ back: 3, launched: 4 })
+  expect(batchTextOf(batchOf(rows, PROMPT))).toBe('3/4 back')
+  expect(batchOf(rows, NOW)).toBeNull()
+  expect(batchOf(rows, null)).toBeNull()
+  expect(batchTextOf(null)).toBeNull()
 })
