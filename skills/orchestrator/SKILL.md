@@ -99,6 +99,9 @@ The sender's checks before a brief goes out: `references/brief-checks.md`.
 - Never wait for a whole batch: each time an agent ends, accept that unit and start what it unblocks while the others
   still run. Order the plan so one slow agent blocks as little as possible. When one agent is the only thing the plan
   waits on, ask it (SendMessage) to report what stands and brief the rest as fresh smaller units.
+- A wake while others of the batch still run: read the report and act at once if it unblocks something (send it back,
+  brief the next unit), which is not waiting for the batch. Otherwise end the turn with one line ("3 of 8 back, 5
+  running"), with no analysis and no status. The closing status comes once, after the last agent.
 - Heavy jobs (GPU work, renders, full test suites, builds) share the owner's machine: the main session runs them, one at
   a time, at the checkpoint, and a worker starts none to check its work (short runs of its own are its call, `harness:tool-habits`). The exception is a heavy run that is the job
   itself: it goes in the background. Runs that share one lock are the main session's unless short, so agents never queue on it. A project's

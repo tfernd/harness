@@ -1,11 +1,15 @@
 ---
 name: visuals
-description: How the main session shows an owner who thinks visually the point of complex or big work in a picture before the text - Markdown forms by default, a 2D widget picture when the content needs two dimensions. Load before a closing status after a big job, a checkpoint, a comparison of numbers, or an explanation of many related parts.
+description: How the main session shows an owner who thinks visually the point of complex or big work in a picture before the text - Markdown forms by default, a 2D widget picture when the content needs two dimensions. Load before a closing status after a big job, a checkpoint, or any answer to the owner that explains several related parts, compares numbers or reports where many items stand, a question's answer included.
 ---
 
 # Visuals
 
 The session still writes its full text: that is its own context and thinking. The visual comes first so the owner digests the point before reading it. It replaces no heading. Design rules: `harness:design`.
+
+## When
+
+A picture opens a closing status, and also any answer to the owner that explains several related parts, compares numbers, or reports where many items stand, an answer to a question included. A long session never stops this: the rule holds on every such reply, not only after this skill was loaded; reload it when it is out of view.
 
 ## Which level
 
