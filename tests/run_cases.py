@@ -43,7 +43,8 @@ OWNER_PROJECT_ENTRY = ("data/user.json", json.dumps({"projects": {ROOT + "/proje
 GIT_MARK = (".git/HEAD", "ref: refs/heads/main\n")
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "case", "GIT_AUTHOR_EMAIL": "case@localhost", "GIT_COMMITTER_NAME": "case", "GIT_COMMITTER_EMAIL": "case@localhost"}
 BUSY_CALLS = ("Agent", "Edit", "Edit")
-FULL_STATUS = "\n".join(f"## {heading}\nnothing" for heading in ("Verdict", "Done", "Needs you", "Next"))
+STATUS_HEADINGS = "\n".join(f"## {heading}\nnothing" for heading in ("Verdict", "Done", "Needs you", "Next"))
+FULL_STATUS = "| part | state |\n| --- | --- |\n| all | 🟢 |\n\n" + STATUS_HEADINGS
 PROGRESS = "Progress: two files are written, the third agent is still running."
 OLD_CARD = (
     "| Score | Value | Why |\n| --- | --- | --- |\n| Task | 5/5 | done |\n| Brief | 4/5 | clear |\n| Ease | 5 | easy |\n\n"
@@ -1675,6 +1676,15 @@ TURN_CASES = (
     turn("an agent's finish in a queued command is seen", "Done.", True, "needs the job status", calls=BUSY_CALLS, transcript=(*launch("t1"), queued_notify("t1"))),
     turn("an agent's finish in a queue operation is seen", "Done.", True, "needs the job status", calls=BUSY_CALLS, transcript=(*launch("t1"), queue_notify("t1"))),
     turn("a turn that ran a named agent gets a note to list it under Agents", FULL_STATUS, False, "Missing: Audit the parser", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
+    turn("a status with headings and no picture after agents ran is sent back", STATUS_HEADINGS, True, "one picture", calls=BUSY_CALLS, wrote=(f"data/turns/{SESSION}.picture", "1")),
+    turn("a status with a coloured table after agents ran passes", FULL_STATUS, False, lacks="picture", calls=BUSY_CALLS),
+    turn("a status with block bars after agents ran passes", "██░░ 50%\n" + STATUS_HEADINGS, False, lacks="picture", calls=BUSY_CALLS),
+    turn("a status with a box drawing in a fence after agents ran passes", "```\n┌─┐\n└─┘\n```\n" + STATUS_HEADINGS, False, lacks="picture", calls=BUSY_CALLS),
+    turn("a widget call in the turn counts as the picture", STATUS_HEADINGS, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__x__show_widget"]),
+    turn("a chart call in the turn counts as the picture", STATUS_HEADINGS, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__easel__chart"]),
+    turn("the second stop with no picture passes with a note", STATUS_HEADINGS, False, "has no picture", calls=BUSY_CALLS, files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
+    turn("a turn with no agent call is not judged for a picture", STATUS_HEADINGS, False, lacks="picture", calls=["Edit", "Edit", "Edit"]),
+    turn("a deferred status is not judged for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1")),
     turn("a soft check alone gives a note and no hold", FULL_STATUS, False, "Note, the turn is not held", calls=["Agent\tAudit the parser", "Edit", "Edit"], lacks="decision", wrote=(BLOCKS_FILE, "0")),
     turn("a soft check alone ends the turn as passed", FULL_STATUS, False, calls=["Agent\tAudit the parser", "Edit", "Edit"], files=((BLOCKS_FILE, "2"),), not_wrote=(CALLS_FILE, "Agent"), wrote=(BLOCKS_FILE, "0")),
     turn("a soft check beside a hard one holds the turn for the hard one", "Done.", True, "note, does not hold the turn", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
@@ -1751,7 +1761,7 @@ TURN_CASES = (
         calls=BUSY_CALLS,
         files=((BLOCKS_FILE, "3"),),
     ),
-    turn("a project's headings replace the status", "## Result\nall of it", False, calls=BUSY_CALLS, config={"stop": {"headings": ["Result"]}}),
+    turn("a project's headings replace the status", "🟢 ok\n## Result\nall of it", False, calls=BUSY_CALLS, config={"stop": {"headings": ["Result"]}}),
     turn("a project's missing heading is named", PROGRESS, True, "Result", calls=BUSY_CALLS, config={"stop": {"headings": ["Result"]}}),
     turn("a stopped agent is finished", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "stopped"))),
     turn("a pass resets the blocks", PROGRESS, False, files=((BLOCKS_FILE, "2"),), wrote=(BLOCKS_FILE, "0")),

@@ -27,6 +27,9 @@ NOTIFICATION = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>[\s\S]*?<status>([
 FINISHED_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 AGENTS_HEADING = "## Agents"
+PICTURE_MARKS = re.compile("[\U0001f7e2\U0001f7e1\U0001f534⚪█░─-╿▶]")
+WIDGET_TOOL_PART = "show_widget"
+CHART_TOOL = "mcp__easel__chart"
 
 
 class StatePaths(NamedTuple):
@@ -111,7 +114,7 @@ def count_running_agents(transcript: list[dict], /) -> int:
     return len(launched - finished)
 
 
-def get_closing_message(event: dict, transcript: list[dict], /) -> str:
+def get_last_message(event: dict, transcript: list[dict], /) -> str:
 
     message = event.get("last_assistant_message") or ""
     if not message:
@@ -121,7 +124,7 @@ def get_closing_message(event: dict, transcript: list[dict], /) -> str:
                 texts = [block.get("text") for block in content if block.get("type") == "text" and block.get("text")]
                 message = texts[-1] if texts else message
 
-    return "\n".join(get_unfenced_lines(message))
+    return message
 
 
 def get_agents_section(message: str, /) -> str:
@@ -166,6 +169,14 @@ def check_agents(message: str, call_lines: list[str], /) -> list[str]:
     ]
 
 
+def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
+
+    tool_names = [line.split("\t", 1)[0] for line in call_lines]
+    has_widget = any(WIDGET_TOOL_PART in name or name == CHART_TOOL for name in tool_names)
+
+    return has_widget or PICTURE_MARKS.search(raw_message) is not None
+
+
 def stop(event: dict, root: Path, config: dict, /) -> int:
     session = event.get("session_id") or "unknown"
     calls_path, blocks_path = get_state_paths(session)
@@ -176,7 +187,9 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     calls = len(call_lines)
     min_calls = settings.get("min_calls", MIN_CALLS)
     transcript = read_transcript(event.get("transcript_path") or "")
-    message = get_closing_message(event, transcript)
+    raw_message = get_last_message(event, transcript)
+    message = "\n".join(get_unfenced_lines(raw_message))
+    picture_path = get_state_path(session, "picture")
     hard: list[str] = []
     soft: list[str] = []
     is_deferred = False
@@ -192,7 +205,15 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
                 f'"## NAME" lines: {"; ".join(missing)}; open it with one picture (harness:visuals)'
             )
         if not is_deferred:
-            soft += check_agents(message, [*read_lines(carried_path), *call_lines])
+            all_call_lines = [*read_lines(carried_path), *call_lines]
+            soft += check_agents(message, all_call_lines)
+            has_agent_call = any(line.split("\t", 1)[0] in AGENT_TOOLS for line in all_call_lines)
+            if has_agent_call and not missing and not has_picture(raw_message, call_lines):
+                if picture_path.exists():
+                    soft.append("the status has no picture; open a big status with one (harness:visuals)")
+                else:
+                    write_atomic(picture_path, "1")
+                    hard.append("the turn ran agents, so the status opens with one picture: a table with 🟢 🟡 🔴 marks, bars or a widget (harness:visuals); add it and stop again")
     count = blocks_path.read_text().strip() if blocks_path.exists() else ""
     blocks = int(count) if count.isdecimal() and count.isascii() else 0
     if hard and blocks < MAX_BLOCKS:
@@ -208,6 +229,8 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     if not is_deferred and deferred_path.exists():
         deferred_path.unlink()
     write_atomic(blocks_path, "0")
+    if picture_path.exists():
+        picture_path.unlink()
     if hard:
         print(json.dumps({"systemMessage": f"The turn ends with open checks: {'; '.join([*hard, *soft])}"}))
     elif soft:
@@ -260,6 +283,9 @@ def main() -> int:
         if not is_app_prompt:
             write_atomic(calls_path, "")
         write_atomic(blocks_path, "0")
+        picture_path = get_state_path(session, "picture")
+        if not is_app_prompt and picture_path.exists():
+            picture_path.unlink()
     elif mode == "stop":
         return stop(event, root, config)
 
