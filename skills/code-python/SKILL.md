@@ -32,11 +32,11 @@ No comments or docstrings: `harness:code`. Tests: `harness:testing`.
 - A small closed set is a `Literal`, with the tuple of all its values beside it
   (`Mode = Literal["fast", "exact"]` and `MODES: tuple[Mode, ...] = ("fast", "exact")`). A size that is not a finite set is
   an `int`, checked once where it enters. Tensor projects: `harness:code-tensor`.
-- No `typing.cast` and no checker ignore comment (`# type: ignore`, `# noqa`, `# pyright:`). Narrow with
+- No `typing.cast` and no checker ignore comment (`# type: ignore`, `# noqa`, `# pyright:`); no hook catches these, only a project's gate grep (see below). Narrow with
   `isinstance`, `assert`, `match` or a lookup table typed to the `Literal`; if a third-party stub forces one, narrow
   with `isinstance` or `assert` and say why in the report.
 - A fixed group of results is a `NamedTuple` or a frozen `dataclass`, never a `dict` and never optional fields filled
-  by convention. A function returning a dict because its keys are data says so on its signature's closing line.
+  by convention. A function returning a dict because its keys are data names that in its return type (`dict[str, Row]` with a name such as `rows_by_key`).
 - No `.0` on a whole number unless it is a float on purpose.
 
 ## Functions

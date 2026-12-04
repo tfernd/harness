@@ -20,12 +20,12 @@ how the parts fit, what it stops and what it does not.
 
 ## How you use it
 
-Install it once: in Claude Code, `claude plugin marketplace add https://github.com/tfernd/harness.git; claude plugin marketplace update harness && claude plugin install harness@harness --scope user && claude plugin update harness@harness` installs or updates it (see [AGENTS.md](AGENTS.md)). Then run `/harness:init` in a project. Then work as usual: you ask, and the
+Install it once: in Claude Code, `claude plugin marketplace add https://github.com/tfernd/harness.git; claude plugin marketplace update harness && claude plugin install harness@harness --scope user && claude plugin update harness@harness` installs or updates it, then restart Claude Code or run `/reload-plugins`: a running session keeps the hooks it loaded at start. The add may say the marketplace already exists and the install may say the plugin is already installed; the update then pulls the latest, so the same line serves a new or an installed plugin, and every pushed commit is a version. Then run `/harness:init` in a project; it shows a diff before touching an existing `AGENTS.md`. Then work as usual: you ask, and the
 main session follows the `orchestrator` skill. `/harness:init` writes an `AGENTS.md`. You see a refusal
 only when a hook stops something (the agent is told what to change, so usually you do nothing), a question when a package
 change needs your yes, and a closing status after a big job. In this repo, `make help` lists the checks.
 
-The band (`harness-band`) is a separate Claude Code plugin: `claude plugin install harness-band@harness --scope user`. Kiro and Cortex Code get the harness only.
+The band (`harness-band`) is a separate Claude Code plugin: `claude plugin install harness-band@harness --scope user && claude plugin update harness-band@harness` installs or updates it. Kiro and Cortex Code get the harness only.
 
 ## How the pieces work together
 

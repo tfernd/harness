@@ -62,12 +62,12 @@ Masks, interpreter limits, device asserts: `references/triton.md`.
 
 The lens, one fault per row with the input that exposes it: `references/review.md`.
 
-## Rules a hook will check
+## Rules the lint hook checks
 
-Named as rules; the hook that applies them is not built yet.
+`hooks/lint.py` runs both by default on a `.py` edit:
 
-- A parameter, return or dataclass field annotated bare `Tensor` in a file that imports jaxtyping.
-- `assert_close`, `allclose` or `isclose` without an explicit `rtol` and `atol`; an exact claim uses `torch.equal`.
+- `tensor`: a parameter, return or dataclass field annotated bare `Tensor` in a file that imports jaxtyping.
+- `tolerance`: `assert_close`, `allclose` or `isclose` without an explicit `rtol` and `atol`; an exact claim uses `torch.equal`.
 
 ## What no tool checks
 
