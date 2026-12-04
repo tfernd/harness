@@ -74,6 +74,13 @@ JUDGE_NONE_PATTERN = re.compile(r"judge\W{0,3}(?:none|n/a)\b")
 LOCK_SCAN_MAX_BYTES = 200_000
 GIT_TIMEOUT_SECONDS = 20
 LOCK_SCAN_SKIPPED = frozenset({".git", "node_modules", ".venv", "__pycache__"})
+READ_PATH_PATTERN = re.compile(r"(?:^|/)((?:\.claude/rules|\.claude/skills|skills|agents|docs)/(?:[^/\s]+/)*[^/\s]+\.md|AGENTS\.md|CLAUDE\.md)$")
+SKILL_FILE_PATTERN = re.compile(r"(?:^|/)skills/([^/]+)/SKILL\.md$")
+SKILL_TEXT_PATTERN = re.compile(r"Harness skill text: ([\w:-]+)")
+SHELL_READERS = frozenset({"cat", "head", "sed", "rg"})
+INJECTED_KEYS = frozenset({"skill:tool-habits", "AGENTS.md", "CLAUDE.md"})
+PLUGIN_SKILL_PREFIX = "harness:"
+SKILL_KEY_PREFIX = "skill:"
 
 
 class Refusal(NamedTuple):
@@ -130,6 +137,12 @@ class AgentStat(NamedTuple):
     moved: tuple[float, ...]
     locked: tuple[float, ...]
     version: str
+
+
+class TextReads(NamedTuple):
+    loads: Counter[str]
+    injections: Counter[str]
+    reads: Counter[str]
 
 
 class RuleKey(NamedTuple):
@@ -417,6 +430,113 @@ def format_rhythm(rhythms: list[Rhythm], /) -> list[str]:
         same = sum(rhythm.num_checks_with_edit_in_call for rhythm in group)
         many = len([rhythm for rhythm in editing if rhythm.num_checks >= RHYTHM_MANY_CHECKS])
         lines.append(f"  {label}: {edits} edits, {checks} checks, {edits / checks:.2f} edits per check, {100 * few // checks}% of checks after one or no edits, {100 * same // checks}% in the same call as an edit, {many} of {len(editing)} editing agents with {RHYTHM_MANY_CHECKS} or more checks")
+    return lines
+
+
+def make_read_key(path: str, /) -> str | None:
+    match = READ_PATH_PATTERN.search(path)
+    if match is None:
+        return None
+    relative = match.group(1)
+    skill = SKILL_FILE_PATTERN.search(relative)
+    return f"{SKILL_KEY_PREFIX}{skill.group(1)}" if skill else relative
+
+
+def make_skill_key(name: str, /) -> str:
+    return f"{SKILL_KEY_PREFIX}{name.removeprefix(PLUGIN_SKILL_PREFIX)}"
+
+
+def find_shell_read_keys(command: str, /) -> list[str]:
+    keys: list[str] = []
+    for words in split_command_words(command):
+        for stage in peel_wrappers(words):
+            reader = stage[0].rsplit("/", 1)[-1]
+            if reader not in SHELL_READERS:
+                continue
+            if reader == "sed" and not any(word.startswith("-n") for word in stage[1:]):
+                break
+            found = [key for word in stage[1:] if (key := make_read_key(word))]
+            if reader != "rg" or len(found) == 1:
+                keys.extend(found)
+            break
+    return keys
+
+
+def scan_text_reads(path: Path, cutoff: datetime, /) -> TextReads:
+    loads: Counter[str] = Counter()
+    injections: Counter[str] = Counter()
+    reads: Counter[str] = Counter()
+    for entry in read_entries(path):
+        if not is_in_window(entry, cutoff):
+            continue
+        if entry.get("type") == "attachment":
+            injections.update(make_skill_key(name) for name in SKILL_TEXT_PATTERN.findall(json.dumps(entry.get("attachment"))))
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not (isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("input"), dict)):
+                continue
+            tool_name = block.get("name")
+            tool_input = block["input"]
+            if tool_name == "Skill" and isinstance(tool_input.get("skill"), str):
+                loads[make_skill_key(tool_input["skill"])] += 1
+            elif tool_name == "Read" and isinstance(tool_input.get("file_path"), str):
+                if (key := make_read_key(tool_input["file_path"])) is not None:
+                    reads[key] += 1
+            elif tool_name == "Bash":
+                reads.update(find_shell_read_keys(str(tool_input.get("command") or "")))
+    return TextReads(loads, injections, reads)
+
+
+def merge_text_reads(parts: list[TextReads], /) -> TextReads:
+    merged = TextReads(Counter(), Counter(), Counter())
+    for part in parts:
+        merged.loads.update(part.loads)
+        merged.injections.update(part.injections)
+        merged.reads.update(part.reads)
+    return merged
+
+
+def is_agent_text_file(relative: Path, is_plugin: bool, /) -> bool:
+    if relative.suffix != ".md":
+        return False
+    parts = relative.parts
+    is_own_file = relative.name in ("AGENTS.md", "CLAUDE.md") and len(parts) == 1
+    is_rule = parts[:2] == (".claude", "rules") and len(parts) == 3
+    is_project_skill = parts[:2] == (".claude", "skills")
+    is_plugin_skill = is_plugin and parts[0] == "skills"
+    is_plugin_agent = is_plugin and parts[0] == "agents" and len(parts) == 2
+    return is_own_file or is_rule or is_project_skill or is_plugin_skill or is_plugin_agent
+
+
+def find_agent_text_files(project_dir: Path, /) -> list[Path]:
+    is_plugin = (project_dir / ".claude-plugin" / "plugin.json").is_file()
+    files = [path for path in list_project_files(project_dir) if path.is_file()]
+    return [path for path in files if is_agent_text_file(path.relative_to(project_dir), is_plugin)]
+
+
+def format_text_reads(text: TextReads, files: list[Path], project_dir: Path, /) -> list[str]:
+    totals: Counter[str] = Counter()
+    for counter in (text.loads, text.injections, text.reads):
+        totals.update(counter)
+    lines = [f"  top read, of {len(totals)} texts (loaded = Skill tool, hook text = skill gate injection, read = Read or cat, sed -n, rg, head)"]
+    for key, count in totals.most_common(MAX_LINES_PER_SECTION):
+        lines.append(f"  {count} x {key} (loaded {text.loads[key]}, hook text {text.injections[key]}, read {text.reads[key]})")
+    unread: list[tuple[int, str]] = []
+    injected: list[str] = []
+    for path in files:
+        relative = path.relative_to(project_dir).as_posix()
+        key = make_read_key(relative) or relative
+        if key in INJECTED_KEYS:
+            injected.append(relative)
+        elif not totals[key]:
+            unread.append((path.stat().st_size, relative))
+    unread.sort(key=lambda item: (-item[0], item[1]))
+    lines.append(f"  never read: {len(unread)} files, {sum(size for size, _ in unread)} bytes, largest first")
+    lines.extend(f"  {size} B {relative}" for size, relative in unread[:MAX_LINES_PER_SECTION])
+    lines.extend(f"  injected at start, not counted as unread: {relative}" for relative in sorted(injected))
     return lines
 
 
@@ -790,11 +910,11 @@ def format_agent_sections(agents: list[AgentStat], compare: str, /) -> list[str]
     return lines
 
 
-def make_output(project_name: str, days: int, transcripts: list[Path], scans: list[Scan], notes: ReportNotes, installed: str, log: list[Refusal], rhythms: list[Rhythm], agents: list[AgentStat], compare: str, /) -> list[str]:
+def make_output(project_name: str, days: int, transcripts: list[Path], scans: list[Scan], notes: ReportNotes, installed: str, log: list[Refusal], rhythms: list[Rhythm], agents: list[AgentStat], compare: str, text_reads: TextReads, text_files: list[Path], project_dir: Path, /) -> list[str]:
     refusals = merge_log_refusals(log, [refusal for scan in scans for refusal in scan.refusals])
     sendbacks = [sendback for scan in scans for sendback in scan.sendbacks]
     stops = Counter(text for scan in scans for text in scan.stop_blocks)
-    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents):
+    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads)):
         return [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts: nothing found"]
     lines = [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts"]
     lines.append(f"== guard and commit refusals: {len(refusals)}")
@@ -820,6 +940,8 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
     lines.append("== plugin version")
     lines.extend(format_versions(scans, installed))
     lines.extend(format_agent_sections(agents, compare))
+    lines.append("== agent-facing text reads (main and sub-agents)")
+    lines.extend(format_text_reads(text_reads, text_files, project_dir))
     return lines
 
 
@@ -846,7 +968,9 @@ def main() -> int:
     notes = read_report_notes(arguments.state_dir / project_dir.name / "reports", cutoff)
     log = read_refusal_log(arguments.state_dir / project_dir.name / LOG_NAME, cutoff)
     installed = read_installed_version(arguments.claude_dir)
-    print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms, agents, arguments.compare)))
+    text_reads = merge_text_reads([scan_text_reads(path, cutoff) for path in transcripts])
+    text_files = find_agent_text_files(project_dir)
+    print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms, agents, arguments.compare, text_reads, text_files, project_dir)))
     return 0
 
 

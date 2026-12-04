@@ -189,6 +189,34 @@ def build_logged_project(root: Path, /) -> None:
     (folder / "refusals.jsonl").write_text("\n".join(json.dumps(row) for row in rows) + "\nnot json\n")
 
 
+def build_text_reads_project(root: Path, /) -> None:
+    project = root / "proj"
+    for relative, size in (("AGENTS.md", 5), ("skills/code/SKILL.md", 10), ("skills/unused/SKILL.md", 300), ("skills/code/references/langs.md", 40), ("skills/tool-habits/SKILL.md", 20), ("agents/worker.md", 90), ("agents/idle.md", 70), (".claude/rules/style.md", 25)):
+        target = project / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x" * size)
+    (project / ".claude-plugin").mkdir()
+    (project / ".claude-plugin" / "plugin.json").write_text("{}")
+    slug = "".join(char if char.isalnum() else "-" for char in str(project))
+    hook_text = json.dumps({"hookSpecificOutput": {"additionalContext": "Harness skill text: harness:git\n(Reference text)"}})
+    main_entries = [
+        make_tool_call("s1", "Skill", {"skill": "harness:code"}, 1),
+        make_tool_call("s2", "Skill", {"skill": "harness:code"}, 1),
+        make_tool_call("r1", "Read", {"file_path": str(project / "agents" / "worker.md")}, 1),
+        make_tool_call("r2", "Read", {"file_path": "/x/plugins/cache/harness/harness/abc/skills/code/references/langs.md"}, 1),
+        make_tool_call("r3", "Read", {"file_path": "/x/src/main.py"}, 1),
+        make_tool_call("r4", "Read", {"file_path": str(project / "agents" / "idle.md")}, 20),
+        make_call("b1", "sed -n 1,20p skills/unused/SKILL.md", 1),
+        make_call("b2", "rg -n foo AGENTS.md skills/code/SKILL.md", 1),
+        make_call("b3", "rg -n foo agents/worker.md", 1),
+        make_call("b4", "cat .claude/rules/style.md | head -5", 1),
+        make_call("b5", "echo skills/idle/SKILL.md", 1),
+        {"type": "attachment", "timestamp": stamp(1), "sessionId": "s1", "attachment": {"type": "hook_success", "stdout": hook_text}},
+    ]
+    write_lines(root / "claude" / "projects" / slug / "main.jsonl", main_entries)
+    write_lines(root / "claude" / "projects" / slug / "main" / "subagents" / "agent-x.jsonl", [make_tool_call("s3", "Skill", {"skill": "code"}, 1), make_call("b6", "head -20 /w/docs/guide.md", 1)])
+
+
 def check(name: str, condition: bool, output: str, /) -> int:
     if condition:
         return 0
@@ -267,6 +295,19 @@ def main() -> int:
     write_agent(single, "main", "anew", make_agent_entries("Goal: x", [("Bash", {"command": "echo a"}, "a", 2.0)], 1), {"agentType": "harness:worker", "description": "new"})
     out = run_script(single, "--compare", day_of(3)).stdout
     failures += check("a side with one agent says so in words", "the before side has 1 agent: its numbers are that one agent's alone" in out and "the after side has 1 agent" in out, out)
+    text_root = make_root()
+    build_text_reads_project(text_root)
+    out = run_script(text_root).stdout
+    section = out.split("== agent-facing text reads")[1]
+    unread = section.split("never read")[1]
+    failures += check("skill loads from the Skill tool count by name in main and sub-agent, with and without the plugin prefix", "3 x skill:code (loaded 3, hook text 0, read 0)" in section, section)
+    failures += check("a hook-injected skill text is counted apart", "1 x skill:git (loaded 0, hook text 1, read 0)" in section, section)
+    failures += check("a Read of the installed plugin copy counts for the project path", "1 x skills/code/references/langs.md (loaded 0, hook text 0, read 1)" in section, section)
+    failures += check("sed -n, cat and head reads count and an echo of a path does not", "1 x skill:unused (loaded 0, hook text 0, read 1)" in section and "1 x .claude/rules/style.md (loaded 0, hook text 0, read 1)" in section and "1 x docs/guide.md (loaded 0, hook text 0, read 1)" in section and "skill:idle" not in section, section)
+    failures += check("a Read and an rg on one file both count, an rg on two files counts neither", "2 x agents/worker.md (loaded 0, hook text 0, read 2)" in section and "skill:code (loaded 3, hook text 0, read 0)" in section and "AGENTS.md (loaded" not in section, section)
+    failures += check("a read outside the window is not counted, so its file is never read", "agents/idle.md (loaded" not in section and "70 B agents/idle.md" in unread, section)
+    failures += check("never-read lists only unread files, by size", "never read: 1 files, 70 bytes" in section and "300 B" not in unread and "90 B" not in unread and "25 B" not in unread and "40 B" not in unread, section)
+    failures += check("an always-injected file is marked injected, not unread", "injected at start, not counted as unread: AGENTS.md" in section and "injected at start, not counted as unread: skills/tool-habits/SKILL.md" in section and "20 B" not in unread, section)
     empty = make_root()
     result = run_script(empty)
     failures += check("empty project says nothing found and exits 0", result.returncode == 0 and "nothing found" in result.stdout, result.stdout + result.stderr)
