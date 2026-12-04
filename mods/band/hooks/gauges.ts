@@ -87,6 +87,22 @@ export const withCompaction = (gauges: Gauges, tokensBefore: number | undefined)
   compactions: gauges.compactions + 1,
 })
 
+export const COMPACT_BOUNDARY_MARKER = '"subtype":"compact_boundary"'
+
+export const projectSlugOf = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-')
+
+export const countCompactionsInTranscript = async (transcriptPath: string, run: (argv: readonly string[]) => Promise<{ exitCode: number; stdout: string }>): Promise<number | null> => {
+  const { exitCode, stdout } = await run(['grep', '-c', '-F', '--', COMPACT_BOUNDARY_MARKER, transcriptPath])
+  const count = Number.parseInt(stdout.trim(), 10)
+
+  return (exitCode === 0 || exitCode === 1) && Number.isInteger(count) ? count : null
+}
+
+export const withCompactionCount = (gauges: Gauges, transcriptCount: number | null, minimum: number): Gauges => ({
+  ...gauges,
+  compactions: Math.max(transcriptCount ?? 0, minimum),
+})
+
 export const compactionTextOf = (gauges: Gauges): string => {
   if (gauges.compactions === 0 && gauges.compactedFrom === null) {
     return ''

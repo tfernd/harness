@@ -6,7 +6,7 @@ import type { AgentState, AgentStore, Gauges, Range, Roster } from '../types'
 import { type TurnTokens, ZERO_TOKENS, addTokens, isEmptyTokens, remainderTokens } from './cost'
 import { type OpenCall, activityOf, withCall, withoutCall } from './calls'
 import { bandRefreshMs } from './desktop'
-import { EMPTY_GAUGES, isSameGauges, withCache, withCompaction, withTurn, withUsage } from './gauges'
+import { EMPTY_GAUGES, countCompactionsInTranscript, isSameGauges, projectSlugOf, withCache, withCompaction, withCompactionCount, withTurn, withUsage } from './gauges'
 import { DIRECT_GROUP, DIRECT_LABEL, EMPTY_ROSTER, EMPTY_STORE, type MainActivity, addAgent, type PendingUsage, applyPendingUsage, agentTypeName, closeOpen, upgradeStore, endRequest, lastEventAt, startRequest, applyListing, MAIN_ID, endBackgroundTask, dropMainTasks, finishAgent, hasBackgroundTask, releaseWorkflowHolds, startBackgroundTask, isSameRoster, moveAgent, OWNER_QUESTION_TOOLS, moveMain, nextQuietChangeMs, newAgent, noteAgentKind, recordTurnUsage, rosterOf, sessionTotal } from './model'
 import { nextLeaveMs } from './layout'
 import { terminalSchemeOf, themeOf } from './format'
@@ -164,6 +164,33 @@ const writeGauges = async ($: EngineInterface, next: (current: Gauges) => Gauges
 
   if (!isSameGauges(current, value)) {
     await update($, gauges, () => value)
+  }
+}
+
+const findTranscriptPath = async ($: EngineInterface): Promise<string | null> => {
+  const configRoot = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${await $.env.get('HOME')}/.claude`
+  const projectsRoot = `${configRoot}/projects`
+  const fileName = `${await $.session.id()}.jsonl`
+  const ownPath = `${projectsRoot}/${projectSlugOf(await $.session.cwd())}/${fileName}`
+
+  if (await $.fs.exists(ownPath)) {
+    return ownPath
+  }
+
+  const folders = await $.fs.list(projectsRoot)
+  const candidates = folders.map(folder => `${projectsRoot}/${folder.name}/${fileName}`)
+  const found = await Promise.all(candidates.map(candidate => $.fs.exists(candidate)))
+
+  return candidates.find((_, index) => found[index]) ?? null
+}
+
+const readTranscriptCompactions = async ($: EngineInterface): Promise<number | null> => {
+  try {
+    const transcriptPath = await findTranscriptPath($)
+
+    return transcriptPath === null ? null : await countCompactionsInTranscript(transcriptPath, argv => $.process.run(argv))
+  } catch {
+    return null
   }
 }
 
@@ -462,6 +489,8 @@ export const register: Register = on => {
     runtime.isClearing = false
     const usage = await $.session.usage()
     await writeGauges($, current => withUsage(current, usage))
+    const transcriptCompactions = await readTranscriptCompactions($)
+    await writeGauges($, current => withCompactionCount(current, transcriptCompactions, current.compactions))
     const rows = await $.config.list()
     await update($, scheme, () => themeOf(rows.find(row => row.key === 'theme')?.value))
     startClocks($, runtime)
@@ -637,7 +666,8 @@ export const register: Register = on => {
 
     if (event.trigger !== 'precompute' && result.messages !== undefined && event.agentId === undefined) {
       const tokensBefore = result.tokensBefore
-      await writeGauges($, current => withCompaction(current, tokensBefore))
+      const transcriptCompactions = await readTranscriptCompactions($)
+      await writeGauges($, current => ({ ...withCompaction(current, tokensBefore), compactions: Math.max(transcriptCompactions ?? 0, current.compactions + 1) }))
     }
 
     return result

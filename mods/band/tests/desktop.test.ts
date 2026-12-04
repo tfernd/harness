@@ -4,7 +4,7 @@ import type { AgentRow } from '../types'
 
 import { MODEL_PRICES, estimateCostUsd, formatUsd } from '../hooks/cost'
 import { arcsOf } from '../hooks/arcs'
-import { EMPTY_GAUGES, compactionTextOf, limitNameOf, namedLimitsOf, withCompaction, withUsage } from '../hooks/gauges'
+import { COMPACT_BOUNDARY_MARKER, EMPTY_GAUGES, compactionTextOf, countCompactionsInTranscript, projectSlugOf, withCompactionCount, limitNameOf, namedLimitsOf, withCompaction, withUsage } from '../hooks/gauges'
 import { batchOf, batchTextOf } from '../hooks/layout'
 import { bandRefreshMs, timelineWindowOf } from '../hooks/desktop'
 import { EMPTY_ROSTER, EMPTY_STORE, MAIN_ID, recordTurnUsage } from '../hooks/model'
@@ -124,4 +124,31 @@ test('the batch counts agents launched since the owner prompt that have ended, a
   expect(batchOf(rows, NOW)).toBeNull()
   expect(batchOf(rows, null)).toBeNull()
   expect(batchTextOf(null)).toBeNull()
+})
+
+test('the transcript count asks grep for the compact_boundary marker and reads its count, 0 included', async () => {
+  const calls: (readonly string[])[] = []
+  const answer = (exitCode: number, stdout: string) => async (argv: readonly string[]) => {
+    calls.push(argv)
+
+    return { exitCode, stdout }
+  }
+
+  expect(await countCompactionsInTranscript('/t/a.jsonl', answer(0, '11\n'))).toBe(11)
+  expect(await countCompactionsInTranscript('/t/a.jsonl', answer(1, '0\n'))).toBe(0)
+  expect(await countCompactionsInTranscript('/t/a.jsonl', answer(2, ''))).toBeNull()
+  expect(calls[0]).toEqual(['grep', '-c', '-F', '--', COMPACT_BOUNDARY_MARKER, '/t/a.jsonl'])
+  expect(COMPACT_BOUNDARY_MARKER).toBe('"subtype":"compact_boundary"')
+})
+
+test('the project folder name replaces every character outside letters and digits with a dash', () => {
+  expect(projectSlugOf('/home/user/a_b/c.d/e')).toBe('-home-user-a-b-c-d-e')
+})
+
+test('the count never goes below what was already counted, and a missing transcript keeps it', () => {
+  const counted = { ...EMPTY_GAUGES, compactions: 5 }
+
+  expect(withCompactionCount(counted, 11, counted.compactions).compactions).toBe(11)
+  expect(withCompactionCount(counted, 3, counted.compactions).compactions).toBe(5)
+  expect(withCompactionCount(counted, null, counted.compactions).compactions).toBe(5)
 })
