@@ -143,7 +143,8 @@ SNOW_RULE = "snow"
 AGENT_RULE = "agent"
 AGENT_DELETE_RULE = "agent_delete"
 BYPASS_RULE = "bypass"
-REMOTE_RULES = frozenset({"denied", "hidden", "delete", AGENT_DELETE_RULE, BYPASS_RULE, *ASK_RULES})
+GIT_SHORTCUT_RULE = "git_shortcut"
+REMOTE_RULES = frozenset({"denied", "hidden", "delete", AGENT_DELETE_RULE, BYPASS_RULE, GIT_SHORTCUT_RULE, *ASK_RULES})
 MESSAGES = {
     "delete": "Agents delete nothing. If this must go, give the owner the command in the chat and say why it is needed; the owner runs it. "
     "Throwaway files stay in `/tmp/harness/<project>/`, which is never cleaned: a fresh run takes a new subfolder.",
@@ -180,6 +181,7 @@ MESSAGES = {
     "rephrase it: describe the change in your handback and the main session commits it (`harness:git`). Read forms run "
     "freely: `git status`, `git diff`, `git log`, `git show`, `git branch --list`, `git stash list`, `git config --get <key>`, "
     "`gh pr view`, `gh pr list`, `gh api <path>` (a GET).",
+    GIT_SHORTCUT_RULE: "`{what}` skips a check or stages more than you named. Stage by path (`git add <path> ...`), and when a hook fails a commit, fix what it reports and commit again: `--no-verify` is not available to any session.",
     BYPASS_RULE: "`{what}` starts Claude Code with its permission checks off, and no session or sub-agent turns them off: the owner decides what runs "
     "unasked. Name the tools the run needs with `--allowedTools` (for example `--allowedTools Bash,Read`), or use `--permission-mode acceptEdits` "
     "or the default mode.",
@@ -1336,6 +1338,25 @@ def get_bypass_label(command: Command, /) -> str:
     return ""
 
 
+def get_git_shortcut_label(command: Command, /) -> str:
+
+    if os.path.basename(command.name) != "git":
+        return ""
+    arguments = [word.text for word in command.arguments]
+    index = get_git_index(arguments)
+    subcommand = arguments[index] if index < len(arguments) else ""
+    parsed = parse_git_arguments(arguments[index + 1 :], GIT_VALUE_LETTERS.get(subcommand, ""))
+    if subcommand == "commit" and has_flag(parsed, "n", "--no-verify"):
+        return "git commit --no-verify"
+    paths = [*parsed.operands, *parsed.paths]
+    if subcommand == "add" and "." in paths:
+        return "git add ."
+    if subcommand == "add" and has_flag(parsed, "A", "--all") and not paths:
+        return "git add --all"
+
+    return ""
+
+
 def get_agent_label(command: Command, /) -> str:
 
     name = os.path.basename(command.name)
@@ -1870,6 +1891,7 @@ class Findings(NamedTuple):
     agent: list[str]
     secret: list[str]
     bypass: list[str]
+    git_shortcut: list[str]
     deletes: list[str]
     delete_words: list[list[str]]
 
@@ -2006,6 +2028,8 @@ def get_command_breaches(
     findings.agent.extend([agent] if agent else [])
     bypass = get_bypass_label(command)
     findings.bypass.extend([bypass] if bypass else [])
+    git_shortcut = get_git_shortcut_label(command)
+    findings.git_shortcut.extend([git_shortcut] if git_shortcut else [])
     findings.denied.extend([denied] if denied else [])
     findings.deletes.extend([" ".join(word.text for word in segment.words)] if is_deleting else [])
     findings.delete_words.extend([[word.text for word in segment.words]] if is_deleting else [])
@@ -2019,6 +2043,7 @@ def get_command_breaches(
         ("denied", bool(denied)),
         (AGENT_RULE, bool(agent)),
         (BYPASS_RULE, bool(bypass)),
+        (GIT_SHORTCUT_RULE, bool(git_shortcut)),
         ("hidden", bool(hidden)),
         (ASK_RULE, is_asked and delay is None),
         ("delay", delay is not None and not delay.is_flagged),
@@ -2221,7 +2246,8 @@ def refuse(rules: list[str], findings: Findings, /, *, cwd: str = "") -> int:
     snow = MESSAGES[SNOW_RULE].format(what=(findings.snow or ["this snow command"])[0])
     agent = MESSAGES[AGENT_RULE].format(what=(findings.agent or ["this command"])[0])
     bypass = MESSAGES[BYPASS_RULE].format(what=(findings.bypass or ["this command"])[0])
-    texts = {**MESSAGES, "delete": get_delete_text("delete", findings, cwd), AGENT_DELETE_RULE: get_delete_text(AGENT_DELETE_RULE, findings, cwd), "glob": glob_text, "pattern": PATTERN_REFUSAL, "denied": denied, "hidden": hidden, CLOUD_RULE: cloud, SECRET_RULE: secret, INSTALLER_RULE: installer, DBT_RULE: dbt, SNOW_RULE: snow, AGENT_RULE: agent, BYPASS_RULE: bypass}
+    git_shortcut = MESSAGES[GIT_SHORTCUT_RULE].format(what=(findings.git_shortcut or ["this git command"])[0])
+    texts = {**MESSAGES, "delete": get_delete_text("delete", findings, cwd), AGENT_DELETE_RULE: get_delete_text(AGENT_DELETE_RULE, findings, cwd), "glob": glob_text, "pattern": PATTERN_REFUSAL, "denied": denied, "hidden": hidden, CLOUD_RULE: cloud, SECRET_RULE: secret, INSTALLER_RULE: installer, DBT_RULE: dbt, SNOW_RULE: snow, AGENT_RULE: agent, BYPASS_RULE: bypass, GIT_SHORTCUT_RULE: git_shortcut}
     lines = list(dict.fromkeys(f"Blocked by the harness guard (rule: {rule}): {texts[rule]}" for rule in rules if rule not in ASK_RULES))
     if not lines:
         reason = " ".join(f"The harness guard: {texts[rule]}" for rule in ASK_RULES if rule in rules)

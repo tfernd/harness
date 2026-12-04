@@ -30,6 +30,10 @@ MAX_INJECTED = 9500
 LOADED_TAIL_BYTES = 2097152
 UNRESOLVED = "$`{}*?[(<>|&;!"
 HEREDOC = re.compile(r"^([^\n]*)<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\2\b", re.S | re.M)
+TENSOR_IMPORT = re.compile(r"^[ \t]*(?:import|from)[ \t]+(?:torch|jaxtyping|triton)\b", re.M)
+TENSOR_SKILL = "harness:code-tensor"
+TENSOR_READ_BYTES = 65536
+EDIT_TEXT_KEYS = ("content", "new_string", "new_source")
 SCRIPT_WRITE = re.compile(r"\.write_text\(|\.write_bytes\(|\.write\(|\bopen\([^)\n]*['\"][wax]\+?b?['\"]")
 QUOTED_FILE = re.compile(r"['\"]([^'\"\s]+\.[A-Za-z]\w*)['\"]")
 
@@ -180,6 +184,18 @@ def get_file_skills(patterns: dict, name: str, root: Path, scratch: str, cwd: st
     return FileSkills(relative, get_required(patterns, relative))
 
 
+def imports_tensor_library(event: dict, name: str, cwd: str, /) -> bool:
+
+    tool_input = event.get("tool_input") or {}
+    if any(isinstance(tool_input.get(key), str) and TENSOR_IMPORT.search(tool_input[key]) for key in EDIT_TEXT_KEYS):
+        return True
+    try:
+        with open(resolve_path(name, cwd), "rb") as handle:
+            return bool(TENSOR_IMPORT.search(handle.read(TENSOR_READ_BYTES).decode(errors="replace")))
+    except OSError:
+        return False
+
+
 def get_needs(event: dict, patterns: dict, root: Path, scratch: str, cwd: str, /) -> dict[str, str]:
 
     needs: dict[str, str] = {}
@@ -198,6 +214,8 @@ def get_needs(event: dict, patterns: dict, root: Path, scratch: str, cwd: str, /
         relative, skills = get_file_skills(patterns, name, root, scratch, cwd)
         for skill in skills:
             needs.setdefault(skill, f"editing {relative}")
+        if skills and event.get("tool_name") in EDIT_TOOLS and relative.endswith(".py") and imports_tensor_library(event, name, cwd):
+            needs.setdefault(TENSOR_SKILL, f"editing {relative}")
 
     return needs
 

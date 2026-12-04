@@ -1,2 +1,4 @@
 skills/code-tensor/: triton float8 cuda
 tests/leak_allow.txt: triton float8 cuda
+hooks/skill_gate.py: triton
+tests/run_cases.py: triton

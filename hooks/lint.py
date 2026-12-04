@@ -320,6 +320,10 @@ def find_bare_tensors(tree: ast.Module, /) -> Iterator[tuple[str, int, str]]:
             for annotation in annotations:
                 if is_bare_tensor(annotation):
                     yield "tensor", annotation.lineno, CHANGES["tensor"]
+        if isinstance(node, ast.ClassDef):
+            for field in node.body:
+                if isinstance(field, ast.AnnAssign) and is_bare_tensor(field.annotation):
+                    yield "tensor", field.annotation.lineno, CHANGES["tensor"]
 
 
 def has_explicit_tolerances(call: ast.Call, name: str, is_torch_function: bool, /) -> bool:
