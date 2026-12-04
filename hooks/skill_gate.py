@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from progress import get_agent_path
-from common import EDIT_TOOLS, PLUGIN_PREFIX, find_project, get_scratch, get_scratch_folder, get_state_folder, make_note_output, read_tail, resolve
+from common import EDIT_TOOLS, PLUGIN_PREFIX, find_project, get_git_index, get_scratch, get_scratch_folder, get_state_folder, make_note_output, read_tail, resolve
 from guard import Policy, get_git_subcommand, get_written_words, resolve_path
 from shell import get_segments
 
@@ -43,9 +43,11 @@ READ_VALUE_OPTIONS = {
     "sed": frozenset({"-e", "-f", "--expression", "--file"}),
     "grep": frozenset({"-e", "-f", "-m", "-A", "-B", "-C", "--regexp", "--file", "--max-count", "--include", "--exclude"}),
     "rg": frozenset({"-e", "-f", "-g", "-t", "-T", "-m", "-A", "-B", "-C", "--regexp", "--file", "--glob", "--type", "--max-count"}),
+    "awk": frozenset({"-F", "-v", "-f", "-e", "-i", "--field-separator", "--assign", "--file", "--source", "--include"}),
+    "nl": frozenset({"-b", "-d", "-f", "-h", "-i", "-l", "-n", "-s", "-v", "-w", "--body-numbering", "--section-delimiter", "--footer-numbering", "--header-numbering", "--line-increment", "--join-blank-lines", "--number-format", "--number-separator", "--starting-line-number", "--number-width"}),
 }
-PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file", "--expression"})
-PATTERN_PROGRAMS = frozenset({"sed", "grep", "rg"})
+PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file", "--expression", "--source"})
+PATTERN_PROGRAMS = frozenset({"sed", "grep", "rg", "awk"})
 QUOTED_FILE = re.compile(r"['\"]([^'\"\s]+\.[A-Za-z]\w*)['\"]")
 
 
@@ -136,6 +138,30 @@ def get_script_files(command: str, cwd: str, root: Path | None, /) -> list[str]:
     return names
 
 
+def get_script_reads(command: str, cwd: str, root: Path, /) -> list[str]:
+
+    names: list[str] = []
+    for match in HEREDOC.finditer(command):
+        script = match.group(3)
+        if "python" not in match.group(1) or SCRIPT_WRITE.search(script):
+            continue
+        names += [name for name in QUOTED_FILE.findall(script) if is_project_file(name, root, cwd)]
+
+    return names
+
+
+def get_git_show_reads(arguments: list[str], cwd: str, root: Path, /) -> list[str]:
+
+    index = get_git_index(arguments)
+    if arguments[index : index + 1] != ["show"]:
+        return []
+    after_show = arguments[index + 1 :]
+    paths = [argument.partition(":")[2] for argument in after_show if not argument.startswith("-") and ":" in argument]
+    absolutes = [str(root / path) for path in paths if path and not any(character in path for character in UNRESOLVED)]
+
+    return [absolute for absolute in absolutes if is_project_file(absolute, root, cwd)]
+
+
 def get_read_operands(name: str, arguments: list[str], /) -> list[str]:
 
     value_options = READ_VALUE_OPTIONS.get(name)
@@ -183,7 +209,7 @@ def get_bash_needs(command: str, cwd: str, /, *, includes_scripts: bool = True, 
 
     files = get_script_files(command, cwd, root) if includes_scripts else []
     is_commit = False
-    reads: list[str] = []
+    reads: list[str] = get_script_reads(command, cwd, root) if includes_scripts and root is not None else []
     command_needs: dict[str, str] = {}
     for segment in get_segments(command):
         call = resolve(segment, Policy())
@@ -192,6 +218,8 @@ def get_bash_needs(command: str, cwd: str, /, *, includes_scripts: bool = True, 
         is_commit = is_commit or (name == "git" and get_git_subcommand(arguments) == "commit") or (name == "gh" and arguments[:1] == ["pr"] and arguments[1:2] in (["create"], ["edit"]))
         files += get_written_words(segment, call, cwd)
         reads += get_read_operands(name, arguments)
+        if name == "git" and root is not None:
+            reads += get_git_show_reads(arguments, cwd, root)
         for skill in get_command_skills(commands or {}, name, arguments):
             command_needs.setdefault(skill, f"running {name}")
 
