@@ -15,8 +15,6 @@ call needs the previous result, and run a long check in the background.
 - Several files, or a file and its matches, in one script that prints only the ranges or definitions you need, not a run
   of `cat`, `sed -n`, `grep` and `ls`, and never `for f in ...; do cat` or `cat a b c` over whole files. Locate and read
   in one call: print each match with three lines around it.
-- One file: the Read tool with `offset` and `limit`. Search: `rg` and `find` through Bash; Grep and Glob only when
-  listed among your tools.
 - Find a path you have not seen listed first (`rg --files -g '<name>'`), then read it. Confirm with `ls` on its parent
   before reporting a file missing.
 - Cap a command that may print a lot: `| head -n 200`, `rg -m`, `git diff --stat` first, Read with `limit`. One output
@@ -43,21 +41,19 @@ call needs the previous result, and run a long check in the background.
   background.
 - The project's Python runs through `uv run python`, its linter through `uvx ruff` when `ruff` is not on PATH.
   One-off Python in a tool call takes no PEP 723 header and no dependencies: `python3 -` and the standard library.
-- Without `pipefail`, a pipe into `tail` hides a test's exit code, and a `git commit` piped into `tail` hides a pre-commit refusal behind exit 0. Do not end a check in `|| true` or `|| echo`, and
+- Do not end a check in `|| true` or `|| echo`, and
   print no `echo ----` separators; zsh expands `=` at a word start, so quote an `echo` separator made of `=`.
 - Never filter a check's output by a word (`rg fail`, `grep error`): test names hold those words and the verdict line is lost. Send the output to a file under `/tmp/harness/<project>/`, print its last lines, and read the file for the rest (recipe: a long check).
 - After an edit of a `.py` file a lint note may list new findings (a comment, a docstring, a statement on more than one line, a signature with no annotation). Fix them in the unit's batch: a commit that adds one is refused. The note comes from a hook, so no project file needs reading to know the rule.
 - Read the output before saying "done", and say what ran with its exit code and what did not run and why.
-- A language skill is loaded before editing its kind of file; if it is not, the edit runs and the skill's text comes
-  with the result: read it as the rules for the rest of the unit.
+- Load a language skill before editing its kind of file; if missing, its text comes with the edit result: follow it.
 - Recipes (discovery, the batch, a long check, a scoped gate when others edit the tree, an asserted edit, comparing with HEAD, a throwaway repository, web calls, an ML probe): `references/recipes.md`.
 
 ## Clean
 
 - `/tmp/harness/<project>/` (`<project>` is the git root's folder name) holds probes and one-off output; a hook makes it
   and no agent cleans it: make a subfolder per run (`mktemp -d /tmp/harness/<project>/name.XXXX`).
-- Agents delete nothing; the guard refuses each deleter and delete-by-script it can read. The main session gives the owner the exact
-  command and why; a sub-agent leaves the file and never asks.
+- Agents delete nothing (the guard refuses it). The main session gives the owner the exact command and why; a sub-agent leaves the file and never asks.
 - Format only the files you changed. Leave no probe, debug print or commented-out code in a file you edit.
 
 ## Shell
@@ -66,7 +62,6 @@ call needs the previous result, and run a long check in the background.
   a `;` chain makes the owner approve the call by hand.
 - A list of files goes in an array (`files=(a.py b.py)`, then `"${files[@]}"`) or a Python script: zsh does not split
   `$files` into words.
-- Quote every glob: zsh refuses one that matches nothing.
 
 ## Waiting
 
@@ -86,8 +81,7 @@ call needs the previous result, and run a long check in the background.
 - A wait loop is only for a condition that is not a command you started, and it goes out with `run_in_background: true`:
   `timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'`. A service coming up:
   `curl --retry 30 --retry-connrefused --retry-delay 1 -sf URL`. A process: `timeout 5 tail --pid=PID -f /dev/null`.
-- A wait names its condition by PID or by a done file. Never `pgrep -f` with a pattern that also occurs in the waiter's
-  own command line.
+- A wait names its condition by PID or by a done file; never `pgrep -f` with a pattern in the waiter's own command line.
 - Something off this machine (CI, a deploy): ask its tool once, say it is still running and end the turn.
 - Stop a background command you no longer need (TaskStop) before you report. Never search the whole filesystem
   (`find /`, `find ~`): `command -v <tool>` or `rg --files -g '<name>'` answer it.
@@ -102,5 +96,4 @@ call needs the previous result, and run a long check in the background.
   refused again. A call the owner denied is not sent again unchanged: ask what to change.
 - A glob that matches nothing is refused with the folder it was matched from: `cd` there, or list with
   `rg --files -g '<pattern>'` or `git ls-files`.
-- A note that the guard changed the call is no refusal: the call ran as changed (a quoted glob in a pattern position, a
-  `set -o pipefail` added to a piped test or build). Write the call that way next time.
+- A note that the guard changed the call is no refusal: the call ran as changed. Write it that way next time.
