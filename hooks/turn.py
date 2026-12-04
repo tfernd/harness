@@ -24,6 +24,8 @@ MAX_BLOCKS = 3
 APP_PROMPT = re.compile(r"<task-notification>|<agent-message ")
 APP_PROMPT_HEAD = 600
 NOTIFICATION = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>[\s\S]*?<status>([^<]+)</status>")
+NOTIFICATION_BLOCK = re.compile(r"<task-notification>([\s\S]*?)</task-notification>")
+INTERIM_NOTICE = re.compile(r"is waiting on its own background work|has not reported yet")
 FINISHED_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 AGENTS_HEADING = "## Agents"
@@ -108,8 +110,9 @@ def count_running_agents(transcript: list[dict], /) -> int:
                 is_result = isinstance(block, dict) and block.get("type") == "tool_result"
                 if is_result and block.get("tool_use_id") in agent_calls and "Async agent launched" in json.dumps(block.get("content")):
                     launched.add(block.get("tool_use_id"))
-        found = NOTIFICATION.findall(get_notice_text(line))
-        finished.update(tool_id for tool_id, status in found if status in FINISHED_STATUSES)
+        for notice in NOTIFICATION_BLOCK.findall(get_notice_text(line)):
+            is_interim = INTERIM_NOTICE.search(notice) is not None
+            finished.update(tool_id for tool_id, status in NOTIFICATION.findall(notice) if status in FINISHED_STATUSES and not is_interim)
 
     return len(launched - finished)
 

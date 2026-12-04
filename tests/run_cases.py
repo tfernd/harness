@@ -1645,6 +1645,12 @@ def notify(tool_id: str, status: str, /) -> dict:
     return {"type": "user", "message": {"role": "user", "content": body}}
 
 
+def interim_notify(tool_id: str, /) -> dict:
+    body = f'<task-notification>\n<tool-use-id>{tool_id}</tool-use-id>\n<status>completed</status>\n<summary>Agent "X" is waiting on its own background work</summary>\n<result>This agent has not reported yet.</result>\n</task-notification>'
+
+    return {"type": "user", "message": {"role": "user", "content": body}}
+
+
 def queued_notify(tool_id: str, /) -> dict:
 
     body = notify(tool_id, "completed")["message"]["content"]
@@ -1762,6 +1768,8 @@ TURN_CASES = (
         calls=BUSY_CALLS,
         transcript=(*launch("t1"), *launch("t2"), notify("t1", "completed"), notify("t2", "completed")),
     ),
+    turn("an interim notice marked completed leaves the agent running", PROGRESS, False, calls=BUSY_CALLS, transcript=(*launch("t1"), interim_notify("t1"))),
+    turn("an interim notice then the final one finishes the agent", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=(*launch("t1"), interim_notify("t1"), notify("t1", "completed"))),
     turn("a failed agent is finished", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "failed"))),
     turn("a killed agent is finished", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "killed"))),
     turn("a foreground agent never runs on", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=launch("t1", is_background=False)),
@@ -2464,6 +2472,12 @@ SKILL_GATE_CASES = (
     skill_gate("skill gate: any file under tests needs the testing skill", "tests/helper.py", True, "harness:testing", config=None, main=("harness:code-python",)),
     skill_gate("skill gate: no key still applies the defaults", "app.py", True, "harness:code-python", config={}),
     skill_gate("skill gate: no project file still applies the defaults", "app.py", True, "harness:code-python", config=None),
+    skill_gate("skill gate: a write importing torch needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import torch\n"}}),
+    skill_gate("skill gate: an edit adding a jaxtyping import needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Edit", "tool_input": {"file_path": "net.py", "new_string": "from jaxtyping import Float\n"}}),
+    skill_gate("skill gate: an existing file importing triton needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), files=(("net.py", "import os\nimport triton.language as tl\n"),)),
+    skill_gate("skill gate: a tensor file still needs the python skill", "net.py", True, "harness:code-python", event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import torch\n"}}),
+    skill_gate("skill gate: a plain python file needs no tensor skill", "net.py", False, main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import os\n"}}, files=(("net.py", "import os\n"),)),
+    skill_gate("skill gate: a word torch in a string is no import", "net.py", False, main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "x = 'import torch'\nimport torchvision_x\n"}}),
     skill_gate("skill gate: scratch is exempt", "__scratch__/t/x.py", False),
     skill_gate("skill gate: an unmatched extension passes", "notes.txt", False),
     skill_gate("skill gate: a path outside the project passes", "@ROOT@/elsewhere/app.py", False),
@@ -2472,12 +2486,6 @@ SKILL_GATE_CASES = (
     skill_gate("skill gate: a broken section falls back to the defaults", "app.py", True, "harness:code-python", config={"skill_gate": ["not", "a map"]}),
     skill_gate("skill gate: a sub-agent reads its own transcript", "app.py", False, agent=skill_lines("harness:code-python")),
     skill_gate("skill gate: a sub-agent does not borrow the session's skill", "app.py", True, "harness:code-python", agent=skill_lines("code-js"), main=("harness:code-python",)),
-    skill_gate("skill gate: a write importing torch needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import torch\n"}}),
-    skill_gate("skill gate: an edit adding a jaxtyping import needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Edit", "tool_input": {"file_path": "net.py", "new_string": "from jaxtyping import Float\n"}}),
-    skill_gate("skill gate: an existing file importing triton needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), files=(("net.py", "import os\nimport triton.language as tl\n"),)),
-    skill_gate("skill gate: a tensor file still needs the python skill", "net.py", True, "harness:code-python", event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import torch\n"}}),
-    skill_gate("skill gate: a plain python file needs no tensor skill", "net.py", False, main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import os\n"}}, files=(("net.py", "import os\n"),)),
-    skill_gate("skill gate: a word torch in a string is no import", "net.py", False, main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "x = 'import torch'\nimport torchvision_x\n"}}),
     skill_gate("skill gate: the main session with an empty transcript gets the text", "app.py", True, "harness:code-python"),
     skill_gate("skill gate: a preloaded skill counts", "app.py", False, agent=json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": "<command-message>code-python</command-message>\n<command-name>harness:code-python</command-name>"}]}}) + "\n"),
     skill_gate("skill gate: a slash pattern beats a bare one", "docs/a.md", True, "write-docs"),
@@ -2905,6 +2913,8 @@ LINT_CASES = (
     lint("lint: torch.allclose and an isclose method without tolerances are reported", "import torch\n\ntorch.allclose(1, 2)\ny = x.isclose(2)\n", "a.py:3: tolerance:", rules=TOLERANCE_ONLY),
     lint("lint: assert_close with rtol and atol is not a finding", "import torch\n\ntorch.testing.assert_close(1, 2, rtol=0.0, atol=0.0)\n", rules=TOLERANCE_ONLY),
     lint("lint: allclose with positional tolerances is not a finding", "import torch\n\ntorch.allclose(1, 2, 0.0, 0.0)\ny = x.allclose(2, 0.0, 0.0)\n", rules=TOLERANCE_ONLY),
+    lint("lint: a bare Tensor field of a dataclass in a jaxtyping file is reported", "from dataclasses import dataclass\nfrom jaxtyping import Float\nfrom torch import Tensor\n\n@dataclass\nclass A:\n    w: Tensor\n", "a.py:7: tensor:", rules=TENSOR_ONLY),
+    lint("lint: a jaxtyping-annotated field is not a finding", "from dataclasses import dataclass\nfrom jaxtyping import Float\nfrom torch import Tensor\n\n@dataclass\nclass A:\n    w: Float[Tensor, \"n\"]\n    n: int\n", rules=TENSOR_ONLY),
     lint("lint: the default config reports a bare Tensor in a jaxtyping file", "from jaxtyping import Float\nfrom torch import Tensor\n\ndef f(x: Tensor) -> int:\n    return 1\n", "a.py:4: tensor:"),
     lint("lint: the default config reports a default-tolerance assert_close", "import torch\n\ntorch.testing.assert_close(1, 2)\n", "a.py:3: tolerance:"),
     lint("lint: the default config keeps a bare Tensor quiet without jaxtyping", "from torch import Tensor\n\ndef f(x: Tensor) -> int:\n    return 1\n"),
@@ -2913,8 +2923,6 @@ LINT_CASES = (
 )
 
 
-    lint("lint: a bare Tensor field of a dataclass in a jaxtyping file is reported", "from dataclasses import dataclass\nfrom jaxtyping import Float\nfrom torch import Tensor\n\n@dataclass\nclass A:\n    w: Tensor\n", "a.py:7: tensor:", rules=TENSOR_ONLY),
-    lint("lint: a jaxtyping-annotated field is not a finding", "from dataclasses import dataclass\nfrom jaxtyping import Float\nfrom torch import Tensor\n\n@dataclass\nclass A:\n    w: Float[Tensor, \"n\"]\n    n: int\n", rules=TENSOR_ONLY),
 def resolve(root: Path, name: str, /) -> Path:
 
     if "*" in name:
