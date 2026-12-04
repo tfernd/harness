@@ -278,7 +278,7 @@ SKILL_KINDS = (
     Kind("Show", "A visual before the closing status.", ("visuals",)),
     Kind("Tools", "Run a command-line tool without breaking an account.", ("aws-cli", "snowflake-cli")),
     Kind("Check", "Judge work against its spec.", ("testing", "review")),
-    Kind("Report", "Close a job; write hooks, skills and agents.", ("report", "authoring", "introspect")),
+    Kind("Report", "Close a job; write hooks, skills and agents.", ("report", "authoring", "introspect", "prune")),
     Kind("Habits", "Cheap tool calls, every session.", ("tool-habits",)),
 )
 HOOK_KINDS = (

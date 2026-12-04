@@ -29,6 +29,7 @@ A skill is read by an agent in the middle of a job. It must be short, general an
 - **A rule that keeps failing becomes a hook.** If agents break the same rule twice with the skill loaded, text is the
   wrong tool: propose a check (`hook.md`).
   Then shorten the skill to the line the hook cannot enforce.
+- **A rule a check can hold is a check, not prose:** a lint, hook, type or test replaces the sentence (`harness:prune`).
 - **Test a skill cold:** give a fresh agent only the skill and a task, and list what it had to guess. Each guess is a missing line.
 - When the base model changes, test the skill cold again, with it and without it. A rule the new model follows
   unprompted is cut.

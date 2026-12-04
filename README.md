@@ -128,6 +128,7 @@ commands to find false refusals.
 | Check | `testing`, `review` | Writing tests that can fail, reviewing a unit, finding a bug's cause, sweeping a whole repo against itself |
 | Report | `report`, `authoring` | How agents report, and writing a hook, skill or agent |
 | Doctor | `introspect` | On the owner's ask, shows where agents lose time (`bin/harness-introspect`: time per role, test loops, waiting, refusals, send-backs, before and after a date), says whether the plugin, the project or the agent is at fault, and fixes it on the owner's yes without leaking project detail |
+| Prune | `prune` | On the owner's ask, inventories a project's agent-facing text, turns each rule a check can hold into a check, deletes prose that restates code, uses the read counts of `introspect` to find text never read, and tests chosen text by ablation on the owner's yes |
 | Habits | `tool-habits` | Cheap tool calls: batched reads, edits that assert, the whole check chain in one call |
 
 ## Other tools
