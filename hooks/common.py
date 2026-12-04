@@ -55,6 +55,15 @@ DEFAULTS: dict = {
         "*.wls": ["harness:code-mathematica"],
         "tests/*.py": ["harness:testing", "harness:code-python"],
     },
+    "command_skills": {
+        "snow": ["harness:snowflake-cli"],
+        "snow sql": ["harness:code-sql"],
+        "aws": ["harness:aws-cli"],
+        "sam": ["harness:aws-cli"],
+        "cdk": ["harness:aws-cli"],
+        "terraform": ["harness:code-terraform"],
+        "tofu": ["harness:code-terraform"],
+    },
 }
 PLUGIN_PREFIX = "harness:"
 HANDBACK_TOOL = "SubagentHandback"

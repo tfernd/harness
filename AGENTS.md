@@ -27,6 +27,7 @@ How to work on this repo, a Claude Code plugin (`harness`) that is also its own 
 ## Hooks
 - Writing a hook: `harness:authoring` (`references/hook.md`: events, fail open, the time budget, soft against hard, what counts as built). Hooks here are stdlib Python 3.12.
 - Each new rule gets a case in `tests/run_cases.py`.
+- A live run under `claude --plugin-dir .` is the owner's to do; agents never start Claude Code sessions.
 - A new guard rule is checked with `hooks/replay.py` for false refusals against real commands.
 - Per-machine data (turn counters, send-backs, waits, progress) lives in `data_folder()`: `$CLAUDE_PLUGIN_DATA`, else `~/.cache/harness`. Reports and the rest of the plugin's state live in `~/.local/state/harness/<project>/` (`$XDG_STATE_HOME` is honoured), and throwaway files in `/tmp/harness/<project>/`; a hook makes both, copies an old `__harness__/` into the new state folder once, and no agent deletes either.
 

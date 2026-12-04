@@ -35,6 +35,17 @@ TENSOR_SKILL = "harness:code-tensor"
 TENSOR_READ_BYTES = 65536
 EDIT_TEXT_KEYS = ("content", "new_string", "new_source")
 SCRIPT_WRITE = re.compile(r"\.write_text\(|\.write_bytes\(|\.write\(|\bopen\([^)\n]*['\"][wax]\+?b?['\"]")
+READ_VALUE_OPTIONS = {
+    "cat": frozenset(),
+    "less": frozenset({"-p", "-P", "-b", "-h", "-j", "-t", "-T", "-x", "-y", "-z"}),
+    "head": frozenset({"-n", "-c", "--lines", "--bytes"}),
+    "tail": frozenset({"-n", "-c", "--lines", "--bytes"}),
+    "sed": frozenset({"-e", "-f", "--expression", "--file"}),
+    "grep": frozenset({"-e", "-f", "-m", "-A", "-B", "-C", "--regexp", "--file", "--max-count", "--include", "--exclude"}),
+    "rg": frozenset({"-e", "-f", "-g", "-t", "-T", "-m", "-A", "-B", "-C", "--regexp", "--file", "--glob", "--type", "--max-count"}),
+}
+PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file", "--expression"})
+PATTERN_PROGRAMS = frozenset({"sed", "grep", "rg"})
 QUOTED_FILE = re.compile(r"['\"]([^'\"\s]+\.[A-Za-z]\w*)['\"]")
 
 
@@ -125,24 +136,66 @@ def get_script_files(command: str, cwd: str, root: Path | None, /) -> list[str]:
     return names
 
 
+def get_read_operands(name: str, arguments: list[str], /) -> list[str]:
+
+    value_options = READ_VALUE_OPTIONS.get(name)
+    if value_options is None or (name == "sed" and "-n" not in arguments):
+        return []
+    operands: list[str] = []
+    has_explicit_pattern = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        has_explicit_pattern = has_explicit_pattern or argument in PATTERN_OPTIONS
+        if argument in value_options:
+            index += 2
+        elif argument.startswith("-") and argument != "-":
+            index += 1
+        else:
+            operands.append(argument)
+            index += 1
+    skipped = 1 if name in PATTERN_PROGRAMS and not has_explicit_pattern else 0
+
+    return operands[skipped:]
+
+
+def get_command_skills(commands: dict, name: str, arguments: list[str], /) -> list[str]:
+
+    skills: list[str] = []
+    for key, mapped in commands.items():
+        words = key.split()
+        is_match = bool(words) and name == words[0] and arguments[: len(words) - 1] == words[1:]
+        if is_match and isinstance(mapped, list):
+            skills.extend(skill for skill in mapped if skill not in skills)
+
+    return skills
+
+
 class BashNeeds(NamedTuple):
 
     files: list[str]
     is_commit: bool
+    reads: list[str]
+    commands: dict[str, str]
 
 
-def get_bash_needs(command: str, cwd: str, /, *, includes_scripts: bool = True, root: Path | None = None) -> BashNeeds:
+def get_bash_needs(command: str, cwd: str, /, *, includes_scripts: bool = True, root: Path | None = None, commands: dict | None = None) -> BashNeeds:
 
     files = get_script_files(command, cwd, root) if includes_scripts else []
     is_commit = False
+    reads: list[str] = []
+    command_needs: dict[str, str] = {}
     for segment in get_segments(command):
         call = resolve(segment, Policy())
         arguments = [word.text for word in call.arguments]
         name = os.path.basename(call.name)
         is_commit = is_commit or (name == "git" and get_git_subcommand(arguments) == "commit") or (name == "gh" and arguments[:1] == ["pr"] and arguments[1:2] in (["create"], ["edit"]))
         files += get_written_words(segment, call, cwd)
+        reads += get_read_operands(name, arguments)
+        for skill in get_command_skills(commands or {}, name, arguments):
+            command_needs.setdefault(skill, f"running {name}")
 
-    return BashNeeds(files, is_commit)
+    return BashNeeds(files, is_commit, reads, command_needs)
 
 
 def get_project_relative(name: str, root: Path, cwd: str, /) -> str | None:
@@ -173,11 +226,21 @@ class FileSkills(NamedTuple):
     skills: list[str]
 
 
+def is_inside(absolute: str, folder: str, /) -> bool:
+
+    return bool(folder) and (absolute == folder or absolute.startswith(folder + os.sep))
+
+
+def get_plugin_root() -> Path:
+
+    return Path(os.environ.get("CLAUDE_PLUGIN_ROOT") or Path(__file__).resolve().parent.parent)
+
+
 def get_file_skills(patterns: dict, name: str, root: Path, scratch: str, cwd: str, /) -> FileSkills:
 
     absolute = resolve_path(name, cwd)
-    is_scratch = scratch and (absolute == scratch or absolute.startswith(scratch + os.sep))
-    if is_scratch or not absolute.startswith(str(root) + os.sep):
+    throwaway = (scratch, str(get_scratch_folder(root)), str(get_state_folder(root)), str(get_plugin_root() / "skills"))
+    if any(is_inside(absolute, folder) for folder in throwaway) or not absolute.startswith(str(root) + os.sep):
         return FileSkills(name, [])
     relative = absolute[len(str(root)) + 1 :]
 
@@ -196,26 +259,30 @@ def imports_tensor_library(event: dict, name: str, cwd: str, /) -> bool:
         return False
 
 
-def get_needs(event: dict, patterns: dict, root: Path, scratch: str, cwd: str, /) -> dict[str, str]:
+def get_needs(event: dict, patterns: dict, commands: dict, root: Path, scratch: str, cwd: str, /) -> dict[str, str]:
 
     needs: dict[str, str] = {}
+    files: list[tuple[str, str]] = []
     if event.get("tool_name") == "Bash":
-        files, is_commit = get_bash_needs((event.get("tool_input") or {}).get("command") or "", cwd, root=root)
-        if is_commit:
+        bash = get_bash_needs((event.get("tool_input") or {}).get("command") or "", cwd, root=root, commands=commands)
+        if bash.is_commit:
             needs[COMMIT_SKILL] = "committing"
+        needs |= {skill: action for skill, action in bash.commands.items() if skill not in needs}
+        files = [(name, "editing") for name in bash.files] + [(name, "reading") for name in bash.reads]
     elif event.get("tool_name") in EDIT_TOOLS:
         given = get_edit_path(event)
-        files = [given] if given else []
-    else:
-        files = []
-    for name in files:
+        files = [(given, "editing")] if given else []
+    elif event.get("tool_name") == "Read":
+        given = (event.get("tool_input") or {}).get("file_path")
+        files = [(given, "reading")] if isinstance(given, str) and given else []
+    for name, verb in files:
         if not name or any(character in name for character in UNRESOLVED):
             continue
         relative, skills = get_file_skills(patterns, name, root, scratch, cwd)
         for skill in skills:
-            needs.setdefault(skill, f"editing {relative}")
-        if skills and event.get("tool_name") in EDIT_TOOLS and relative.endswith(".py") and imports_tensor_library(event, name, cwd):
-            needs.setdefault(TENSOR_SKILL, f"editing {relative}")
+            needs.setdefault(skill, f"{verb} {relative}")
+        if skills and relative.endswith(".py") and imports_tensor_library(event, name, cwd):
+            needs.setdefault(TENSOR_SKILL, f"{verb} {relative}")
 
     return needs
 
@@ -255,16 +322,19 @@ def main() -> int:
     cwd = event.get("cwd") or os.getcwd()
     root, config = find_project(cwd)
     patterns = config.get("skill_gate")
-    if not isinstance(patterns, dict) or not patterns:
+    commands = config.get("command_skills")
+    patterns = patterns if isinstance(patterns, dict) else {}
+    commands = commands if isinstance(commands, dict) else {}
+    if not patterns and not commands:
         return 0
-    needs = get_needs(event, patterns, root, get_scratch(root, config), cwd)
+    needs = get_needs(event, patterns, commands, root, get_scratch(root, config), cwd)
     path = get_transcript(event)
     if not needs or path is None:
         return 0
     loaded = get_loaded(path)
     missing = {skill: action for skill, action in needs.items() if normalize(skill) not in loaded}
     if missing:
-        plugin = Path(os.environ.get("CLAUDE_PLUGIN_ROOT") or Path(__file__).resolve().parent.parent)
+        plugin = get_plugin_root()
         print(json.dumps(make_note_output(make_context(missing, plugin))))
 
     return 0
