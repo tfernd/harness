@@ -1,6 +1,6 @@
 ---
 name: introspect
-description: The doctor an owner runs on demand in any project - shows where agents lose time and why (time per role, test loops, waiting, hook refusals, send-backs), says whether the plugin, the project or the agent is at fault, fixes it on the owner's yes, and shows by the same numbers whether the fix helped. Load when the owner says doctor, why is this slow, what keeps going wrong, or when a hook refusal or send-back repeats.
+description: The doctor that shows where agents lose time and fixes it. Load when the owner says doctor, why is this slow, what keeps going wrong, or when a refusal or send-back repeats.
 ---
 
 # Introspect, the doctor

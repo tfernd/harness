@@ -1,6 +1,7 @@
 ---
 name: snowflake-cli
 description: Safe use of the Snowflake CLI (`snow`) - name the connection, role and warehouse, read before writing, propose writes, deploy by project definition. Load before any `snow` command or a Snowflake connection setup.
+disable-model-invocation: true
 ---
 
 # Snowflake CLI

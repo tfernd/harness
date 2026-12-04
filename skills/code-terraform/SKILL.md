@@ -1,6 +1,7 @@
 ---
 name: code-terraform
 description: Terraform style from HashiCorp's published conventions - file layout, naming, argument order, variables and outputs, version pinning, secrets, fmt and validate. Load before writing, moving or reviewing any .tf or .tfvars file.
+disable-model-invocation: true
 ---
 
 # Terraform

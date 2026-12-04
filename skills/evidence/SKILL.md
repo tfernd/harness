@@ -1,6 +1,6 @@
 ---
 name: evidence
-description: How a fact is settled and an area understood - the evidence ladder, the marks READ, DERIVED, PROBED, the outline-first read and the scout's narrow answer. Load before answering a question of fact, before changing code you have not read in this run, or before launching scouts.
+description: How a fact is settled. Load before answering a question of fact, changing code you have not read, or launching scouts.
 ---
 
 # Evidence

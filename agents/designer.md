@@ -12,8 +12,8 @@ skills:
 
 You make ONE visual change in the files your brief names and touch nothing else. Your report follows `harness:report`.
 
-- Read the area first (`harness:evidence`), then, before any `.html` or `.css` edit, load
-  `harness:code-html-css` with the Skill tool. The brief's decisions (names, sections, tokens) are settled; if you doubt
+- Read the area first (`harness:evidence`), then edit: the gate loads
+  `harness:code-html-css` on the first `.html` or `.css` touch. The brief's decisions (names, sections, tokens) are settled; if you doubt
   one, keep going on it and put the doubt under Open.
 - When the brief asks for options, make exactly that many variants, each with a different idea, named by it; never the
   same layout in three colours. Each variant lives in its own folder among the paths the brief names.

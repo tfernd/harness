@@ -1,6 +1,6 @@
 ---
 name: code
-description: Rules for code in every language - no comments or docstrings, names that carry the meaning, no line wrapping, and (in a reference) how to refactor. Load before writing, moving, renaming or reviewing code in any language, and when a comment or a vague name is tempted.
+description: Rules for code in any language. Load before writing, moving, renaming or reviewing code, and when a comment or vague name is tempting.
 ---
 
 # Code

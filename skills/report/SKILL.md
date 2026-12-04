@@ -1,6 +1,6 @@
 ---
 name: report
-description: The report every sub-agent ends with - what the diff does not show, what is not proven, problems, what to do differently, feedback and a verdict written last. A hook sends back a harness role's report that breaks the form. Every harness role preloads it; an agent without it loads it before writing a report.
+description: The form of a sub-agent's final report. Load before writing a report if it is not preloaded.
 ---
 
 # The report

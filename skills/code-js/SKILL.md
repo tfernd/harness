@@ -1,6 +1,7 @@
 ---
 name: code-js
 description: General JavaScript and TypeScript rules - strict TS, named exports, no any/enum/casts, full-word names, parse at the boundary, errors with cause, module and DOM rules, tsc and Biome or ESLint setup. Load before writing, moving or reviewing any .js, .ts or .mjs file.
+disable-model-invocation: true
 ---
 
 # JavaScript and TypeScript

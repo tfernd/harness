@@ -1,6 +1,7 @@
 ---
 name: aws-cli
 description: Safe AWS work - read-only first, no write to an account without the owner, explicit profile and region, and rules for Lambda, API Gateway, AI-gateway calls, IAM, SAM and CDK. Load before any `aws`, `sam` or `cdk` command, and before writing Lambda, API Gateway or IAM code or templates.
+disable-model-invocation: true
 ---
 
 # AWS

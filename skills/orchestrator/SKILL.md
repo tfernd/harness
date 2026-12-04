@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Load at the start of every main session. The main session orchestrates - it plans, briefs, checks and commits, edits no product file, and hands every change to a worker and wide reading to scouts. Holds the cost rules, the roles and their models, the brief, how agents run, checkpoints and talking to the owner. Sub-agents never load it.
+description: The main session's role. Load at the start of every main session; sub-agents never load it.
 ---
 
 # The orchestrator

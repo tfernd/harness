@@ -1,6 +1,7 @@
 ---
 name: code-mathematica
 description: Using the Wolfram Language as a proof tool, the way one uses Lean - state laws, invariants and identities (derivatives, integrals, series, inequalities, ODE solutions, symmetries), show each so a wrong claim cannot pass, say how strongly it was shown, plus clean .wls code. Load before writing, moving or reviewing any .wl or .wls file or a script run by wolframscript.
+disable-model-invocation: true
 ---
 
 # Mathematica

@@ -1,6 +1,6 @@
 ---
 name: tool-habits
-description: How to make tool calls cheap and right - one script per job, edits that assert, the whole check chain in one call, reads, quoting, long runs, refusals. A hook puts it in every session and sub-agent at start, so load it only when that text is missing.
+description: Cheap, right tool calls. A hook injects it at start; load only when that text is missing.
 ---
 
 # Tool habits

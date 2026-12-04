@@ -1,6 +1,7 @@
 ---
 name: code-shell
 description: Shell script rules for bash - when shell fits, strict mode, quoting, arrays, bash against zsh differences, no parsing ls, mktemp and trap, shellcheck and shfmt. Load before writing, moving or reviewing any .sh or .bash file or a script of more than a few lines.
+disable-model-invocation: true
 ---
 
 # Shell

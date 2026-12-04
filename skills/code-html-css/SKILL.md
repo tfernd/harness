@@ -1,6 +1,7 @@
 ---
 name: code-html-css
 description: HTML and CSS rules for any web repo, with or without a framework - semantic accessible markup, tokens, shallow class selectors, layers, visible focus, reduced motion, narrow screens. Load before writing, moving or reviewing .html or .css.
+disable-model-invocation: true
 ---
 
 # HTML and CSS
@@ -17,7 +18,7 @@ Script side: `harness:code-js`. No comments or docstrings: `harness:code`. Long 
 - A product page lives in the project's folder for it. A throwaway or one-off page (a report, a mock-up, a diagram, a
   variant) gets its own folder under `/tmp/harness/<project>/<run>/`; each variant of a design round is its own folder.
 - Write each file once, then change it with Edit; never rewrite a whole large file to change part of it.
-- Load `harness:code-js` before the JS files and `harness:design` before the layout.
+- The gate loads `harness:code-js` on the first JS file; load `harness:design` before the layout.
 - When one self-contained file is required (an artifact, an attachment, a page opened from disk with no server), a small
   build script inlines the CSS and JS into it. That output is never edited by hand: fix the sources, then rebuild.
   ES modules opened from `file://` fail without a server, so such a page ships as the inlined build.

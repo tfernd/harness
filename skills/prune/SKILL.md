@@ -1,6 +1,6 @@
 ---
 name: prune
-description: Cut a project's agent-facing text (AGENTS.md, rules files, skills, agent files, spec and architecture docs) down to what earns its context - turn each rule a check can hold into a check, delete prose that restates code, and drop text no agent reads. Load when the owner says prune, trim, shrink the instructions, or asks which rules or skills are worth their context.
+description: Cuts agent-facing text to what earns its context. Load when the owner says prune, trim or shrink the instructions.
 ---
 
 # Prune

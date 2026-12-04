@@ -1,6 +1,7 @@
 ---
 name: code-sql
 description: Snowflake SQL and dbt rules - style, idempotent DDL that never drops table data, grants, tasks, dynamic tables, procedures and UDFs, Snowpark ML, cost, check queries, dbt targets and builds. Load before writing, moving or reviewing any .sql file or dbt project file.
+disable-model-invocation: true
 ---
 
 # Snowflake SQL

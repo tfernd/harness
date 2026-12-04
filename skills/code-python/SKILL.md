@@ -1,6 +1,7 @@
 ---
 name: code-python
 description: Python style and checkable rules - names, signatures, types, function size, layout, dispatch, errors, the ruff and type-checker setup. Load before writing, moving or reviewing any .py file.
+disable-model-invocation: true
 ---
 
 # Python

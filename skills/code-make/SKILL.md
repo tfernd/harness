@@ -1,6 +1,7 @@
 ---
 name: code-make
 description: Makefile, GNUmakefile and .mk rules - a help target built from `##` text, .PHONY, strict bash flags, guarded rm, real-file prerequisites, dry runs before destructive targets. Load before writing, moving or reviewing a Makefile, GNUmakefile or .mk file.
+disable-model-invocation: true
 ---
 
 # Makefile

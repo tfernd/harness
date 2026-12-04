@@ -1,6 +1,6 @@
 ---
 name: design
-description: General design rules for pages, layouts, diagrams and mock-up rounds - reading order, density, progressive disclosure, plain words, light and dark themes, contrast, focus, motion. Load before designing or reviewing a visual deliverable. Code rules are in harness:code-html-css.
+description: Design rules for pages, layouts and diagrams. Load before designing or reviewing a visual deliverable.
 ---
 
 # Design

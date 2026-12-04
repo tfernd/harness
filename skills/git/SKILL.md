@@ -1,6 +1,6 @@
 ---
 name: git
-description: How to commit and release - a Conventional Commits subject, a body of bullets saying what and why, one unit per commit, no AI attribution, the commit proposal after an accepted unit, a PR body, CI basics, reading a failed run. Never a force push; the owner decides push and merge. Load before any git commit or commit proposal, when splitting a diff, drafting a PR, writing CI files or reading CI results, and when a hook refuses a commit message.
+description: How to commit and release. Load before any commit, commit proposal, PR, CI file or CI result, and when a hook refuses a commit message.
 ---
 
 # Git

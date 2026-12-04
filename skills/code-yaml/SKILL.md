@@ -1,6 +1,7 @@
 ---
 name: code-yaml
 description: YAML traps and safe pipelines - typed scalars, quoting, indentation, anchors, plus rules for Harness.io pipelines, GitHub Actions and pre-commit configs. Load before writing, moving or reviewing any .yaml or .yml file.
+disable-model-invocation: true
 ---
 
 # YAML

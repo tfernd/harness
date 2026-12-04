@@ -1,6 +1,6 @@
 ---
 name: review
-description: How a unit, design, branch or pull request is reviewed against its spec - order, severities A to C, finding form, lenses, a layout survey; the worker's steps for fixing its own failing test or gate; how to find a bug's cause when it is not known (reproduce, hypotheses, bisect); and the whole-repo sweep. Load to review, to fix a failure, to debug, or to sweep a repo before a release.
+description: Reviewing, fixing a failure and debugging. Load to review a unit, branch or PR, to fix a failing check, to find a bug's cause, or to sweep a repo.
 ---
 
 # Reviewing

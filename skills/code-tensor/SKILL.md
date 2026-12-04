@@ -1,6 +1,7 @@
 ---
 name: code-tensor
 description: Writing and reviewing PyTorch and Triton code whose correctness a reader sees at a glance - dtype and shape types, constrained scalars, entry value checks, property tests, slow references. Load before writing or reviewing code that imports torch, jaxtyping or triton.
+disable-model-invocation: true
 ---
 
 # Tensor code

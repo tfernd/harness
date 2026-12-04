@@ -1,6 +1,6 @@
 ---
 name: spec
-description: How a spec is written for a large or public-contract job - a file with goal, non-goals, decisions with every "or" settled, files and judges. Load before writing a spec, or before reviewing one or briefing workers from one.
+description: How a spec is written for a large job. Load before writing or reviewing a spec, or briefing workers from one.
 ---
 
 # A spec

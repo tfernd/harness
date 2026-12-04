@@ -1,6 +1,6 @@
 ---
 name: workflows
-description: Load when framing a job. Picks the size tier (small, medium, large) with its steps, the job shape (scout fan-out, bug fix, spec-first feature, visual build, spike, parallel build, hillclimb), and between parallel Agent calls and the Workflow tool.
+description: Picks the size tier and job shape. Load when framing a job.
 ---
 
 # Size tiers and job shapes

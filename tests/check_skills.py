@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 SKILL_KEYS = frozenset({"name", "description"})
+OPTIONAL_SKILL_KEYS = frozenset({"disable-model-invocation"})
 AGENT_KEYS = frozenset({"name", "description", "tools", "model", "skills"})
 SCANNED_FOLDERS = ("skills", "agents", "templates", "hooks")
 HARNESS_REF = re.compile(r"harness:([a-z][a-z0-9-]*)")
@@ -72,7 +73,7 @@ def check_skill(root: Path, path: Path, /) -> list[str]:
     if parsed is None:
         return [f"{rel}: no frontmatter"]
     fields, body = parsed
-    problems = check_frontmatter(rel, fields, SKILL_KEYS)
+    problems = check_frontmatter(rel, {key: value for key, value in fields.items() if key not in OPTIONAL_SKILL_KEYS}, SKILL_KEYS)
     if fields.get("name") != path.parent.name:
         problems.append(f"{rel}: name {fields.get('name')!r} differs from folder {path.parent.name!r}")
     for name in dict.fromkeys(REFERENCE_FILE.findall("\n".join(body))):

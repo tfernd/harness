@@ -1,6 +1,6 @@
 ---
 name: init
-description: Load to set a project up for the harness plugin. Writes AGENTS.md from the plugin's template, adapted to the project's languages, and never overwrites an existing file without showing the difference. Writes no JSON: every rule runs by default.
+description: Sets a project up for the harness plugin by writing its AGENTS.md. Load to set up a project.
 ---
 
 # Initialize a project

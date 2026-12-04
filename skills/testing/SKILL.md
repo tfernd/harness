@@ -1,6 +1,6 @@
 ---
 name: testing
-description: What makes a judge (test, gate or check) good, and the facts that keep tests cheap and true. Load before writing or reviewing tests, or before trusting a passing run.
+description: What makes a test or check good. Load before writing or reviewing tests, or trusting a passing run.
 ---
 
 # Testing
