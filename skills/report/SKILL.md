@@ -33,7 +33,7 @@ line; a failing command quoted with its exit code>
 ## Open
 - <a choice only the owner can make>: <option>, <cost>; <option>, <cost>
 ## Feedback
-- <file to change>: <the change, and the problem it would have prevented>
+- <brief|rule|tool> <file to change>: <the text to add or replace, in one line>
 ## Verdict
 <done | partial | blocked>: <one sentence that fits everything above>
 ```
@@ -45,7 +45,7 @@ line; a failing command quoted with its exit code>
 | Problems | If any | Only what a change to a brief, a rule or a tool would prevent; one cause from the list per item |
 | Next time | If different | Left out when you would do the same |
 | Open | If any | Includes a change needed in a file your brief does not name, with its file |
-| Feedback | If any | Each item names a file to change; the main session reads it in the same turn and acts |
+| Feedback | If any | One line per item: `<tag> <file>: <the text to add or replace>`, tag `brief`, `rule` or `tool`; the main session applies or drops it at acceptance |
 | Verdict | Always | Last. `done`, `partial` or `blocked`, then one sentence |
 
 A claim that something could not be done needs the quoted error of a real attempt; otherwise write
@@ -62,6 +62,9 @@ Write the Verdict after the rest and let it follow from it. `done` means every J
 left to the main session, a path not exercised) without making the verdict `partial`. An owner reads the Verdict first, so it must be true on its own.
 
 ## Filling it
+
+- Long content (a plan, a spec, a list) goes to a file under `~/.local/state/harness/<project>/` or `/tmp/harness/<project>/`; the Answer holds its path and the decisions the main session needs, never the content.
+- Edits by other agents in the tree are one line, "live edits by others in: <files>", unless they changed a result; list them under Problems only then.
 
 - Send the report only after every background job you started has ended or been stopped; a stray job wakes you again after
   the report. A job still needed is stopped and listed under Not proven with the command to rerun it.

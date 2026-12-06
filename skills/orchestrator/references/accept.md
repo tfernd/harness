@@ -10,6 +10,10 @@
    Rerun a worker's Judge only when its report is the sole evidence of a claim. After a review, rerun each finding's
    command, drop a finding whose output does not show its stated cause, and brief workers for the rest. A gate that
    could not run is accepted only as "not run" and listed.
+   A PROBED claim with its command and exit code is not rerun by itself: the checkpoint run covers it. Only DERIVED
+   claims and Not proven items are checked.
+   Each Feedback item is applied (a worker for a product file; the project's `AGENTS.md` or rules otherwise) or dropped,
+   and the `## Agents` line says which.
 4. A new module is wired where the project registers modules.
 5. Update the plan: the unit's row leaves "Next", a decision it settled is recorded, a line it made false is removed.
 6. Write the commit proposal (`harness:git`) at the checkpoint, once the check passes, not after each unit.
