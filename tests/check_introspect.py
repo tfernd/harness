@@ -171,7 +171,7 @@ def build_busy_project(root: Path, /) -> None:
     reports = root / "state" / "proj" / "reports"
     reports.mkdir(parents=True)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    body = "# Report\n## Problems\n- the guard refused a heredoc (cause: rule)\n- I misread the brief (cause: the agent itself)\n- the loader crashed on a null column (cause: tool)\n\n## Feedback\n- `hooks/guard.py`: name the rule in the message\n- `src/model.py`: rename the loader\n"
+    body = "# Report\n## Problems\n- the guard refused a heredoc (cause: rule)\n- I misread the brief (cause: the agent itself)\n- the loader crashed on a null column (cause: tool)\n\n## Feedback\n- `hooks/guard.py`: name the rule in the message\n- `src/model.py`: rename the loader\n- `hooks/guard.py:12` again, name the rule\n\n## Next time\n- edit src/model.py first, not the tests\n- check the brief earlier\n"
     (reports / f"{today}-0100-worker-x.md").write_text(body)
     (reports / "2020-01-01-0100-worker-old.md").write_text("## Feedback\n- `old.py`: stale\n")
     installed = root / "claude" / "plugins"
@@ -245,12 +245,13 @@ def main() -> int:
     failures += check("a repeated send-back is gate friction", "gate friction: agent agent567: 4 times" not in out and "gate friction: agent agent567 was sent back 4 times" in out, out)
     failures += check("a single send-back is no gate friction", "gate friction: agent agent123" not in out, out)
     failures += check("transcripts are the source without a log", "source: transcripts only" in out, out)
-    failures += check("project report items are counted, not shown", "project items (not shown): 2" in out and "loader" not in out, out)
+    failures += check("project report items are counted, not shown", "project items (not shown): 2" in out and "null column" not in out, out)
     failures += check("send-back per agent with sections", "agent agent123: 1 x, missing Answer, Verdict" in out, out)
     failures += check("stop gate of the main session", "1 x - the closing message needs the job status" in out, out)
     failures += check("problem with an outside cause listed", "the guard refused a heredoc (cause: rule)" in out, out)
     failures += check("problem caused by the agent itself dropped", "I misread the brief" not in out, out)
     failures += check("feedback listed, old report dropped", "name the rule in the message" in out and "stale" not in out, out)
+    failures += check("feedback and next-time bullets group by the file they name, backticked or bare, and the rest count apart", "== feedback by target file: 5 bullets" in out and "2 x hooks/guard.py\n    e.g. `hooks/guard.py`: name the rule in the message" in out and "2 x src/model.py" in out and "1 x no file named" in out and "stale" not in out, out)
     failures += check("version loaded and installed differ", "installed: 999999aaaaaa" in out and "loaded abc123def456  (not the installed one)" in out, out)
     rhythm = make_root()
     build_rhythm_project(rhythm)

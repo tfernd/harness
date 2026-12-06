@@ -40,6 +40,10 @@ CAUSE_PATTERN = re.compile(r"\(cause:\s*([^)]*)\)")
 SECTION_PATTERN = re.compile(r"^- ([^:]+): ")
 DATE_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 SAMPLE_CHARS = 160
+TARGET_SECTIONS = frozenset({"Feedback", "Next time"})
+TARGET_EXTENSIONS = "md|py|json|yml|yaml|toml|sh|html|css|js|ts|tsx|txt|tf|sql|mk|cfg|ini"
+TARGET_PATTERN = re.compile(rf"`((?:[\w.-]+/)*[\w.-]+\.(?:{TARGET_EXTENSIONS}))(?::[\d-]+)?`|(?<![\w/.`-])((?:[\w.-]+/)+[\w.-]+\.(?:{TARGET_EXTENSIONS}))\b")
+SAMPLES_PER_TARGET = 2
 RULE_KEY_CHARS = 60
 SAMPLES_PER_RULE = 3
 FRICTION_MIN_REFUSALS = 3
@@ -112,6 +116,7 @@ class ReportNotes(NamedTuple):
     problems: list[str]
     feedback: list[str]
     num_project_items: int
+    target_bullets: list[str]
 
 
 class Call(NamedTuple):
@@ -552,8 +557,9 @@ def read_report_notes(reports_folder: Path, cutoff: datetime, /) -> ReportNotes:
     problems: list[str] = []
     feedback: list[str] = []
     num_project_items = 0
+    target_bullets: list[str] = []
     if not reports_folder.is_dir():
-        return ReportNotes(problems, feedback, num_project_items)
+        return ReportNotes(problems, feedback, num_project_items, target_bullets)
     for path in sorted(reports_folder.glob("*.md")):
         date = DATE_PATTERN.match(path.name)
         if not date or datetime.fromisoformat(date.group(1)).replace(tzinfo=timezone.utc) < cutoff.replace(hour=0, minute=0, second=0, microsecond=0):
@@ -565,6 +571,8 @@ def read_report_notes(reports_folder: Path, cutoff: datetime, /) -> ReportNotes:
                 continue
             if not line.startswith("- "):
                 continue
+            if section in TARGET_SECTIONS:
+                target_bullets.append(line[2:].strip())
             if section == "Problems":
                 cause = CAUSE_PATTERN.search(line)
                 if not cause or cause.group(1).strip().startswith("the agent itself"):
@@ -576,7 +584,34 @@ def read_report_notes(reports_folder: Path, cutoff: datetime, /) -> ReportNotes:
                 is_plugin = PLUGIN_PATTERN.search(line) is not None
                 feedback.extend([f"{path.name[:10]} {cut(line[2:])}"] if is_plugin else [])
                 num_project_items += 0 if is_plugin else 1
-    return ReportNotes(problems, feedback, num_project_items)
+    return ReportNotes(problems, feedback, num_project_items, target_bullets)
+
+
+def find_target_path(bullet: str, /) -> str | None:
+    match = TARGET_PATTERN.search(bullet)
+    if not match:
+        return None
+    return match.group(1) or match.group(2)
+
+
+def format_feedback_targets(bullets: list[str], /) -> list[str]:
+    by_path: dict[str, list[str]] = defaultdict(list)
+    num_without_path = 0
+    for bullet in bullets:
+        path = find_target_path(bullet)
+        if path is None:
+            num_without_path += 1
+            continue
+        by_path[path].append(bullet)
+    ranked = sorted(by_path.items(), key=lambda item: (-len(item[1]), item[0]))
+    lines: list[str] = []
+    for path, samples in ranked[:MAX_LINES_PER_SECTION]:
+        lines.append(f"  {len(samples)} x {path}")
+        lines.extend(f"    e.g. {cut(sample)}" for sample in samples[:SAMPLES_PER_TARGET])
+    if len(ranked) > MAX_LINES_PER_SECTION:
+        lines.append(f"  ... {len(ranked) - MAX_LINES_PER_SECTION} more files")
+    lines.append(f"  {num_without_path} x no file named")
+    return lines
 
 
 def read_installed_version(claude_dir: Path, /) -> str:
@@ -914,7 +949,7 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
     refusals = merge_log_refusals(log, [refusal for scan in scans for refusal in scan.refusals])
     sendbacks = [sendback for scan in scans for sendback in scan.sendbacks]
     stops = Counter(text for scan in scans for text in scan.stop_blocks)
-    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads)):
+    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.target_bullets or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads)):
         return [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts: nothing found"]
     lines = [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts"]
     lines.append(f"== guard and commit refusals: {len(refusals)}")
@@ -934,6 +969,8 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
     lines.extend(f"  {line}" for line in notes.problems[:MAX_LINES_PER_SECTION])
     lines.append(f"== plugin feedback from agent reports: {len(notes.feedback)}")
     lines.extend(f"  {line}" for line in notes.feedback[:MAX_LINES_PER_SECTION])
+    lines.append(f"== feedback by target file: {len(notes.target_bullets)} bullets (Feedback and Next time)")
+    lines.extend(format_feedback_targets(notes.target_bullets))
     lines.append(f"== project items (not shown): {notes.num_project_items}")
     lines.append("== check rhythm (edits and checks, aggregate)")
     lines.extend(format_rhythm(rhythms))
