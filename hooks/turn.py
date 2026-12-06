@@ -32,6 +32,8 @@ AGENTS_HEADING = "## Agents"
 PICTURE_MARKS = re.compile("[\U0001f7e2\U0001f7e1\U0001f534⚪█░─-╿▶]")
 WIDGET_TOOL_PART = "show_widget"
 CHART_TOOL = "mcp__easel__chart"
+PICTURE_HOLD = "the turn ran agents, so the status opens with one picture: a table with 🟢 🟡 🔴 marks, bars or a widget (harness:visuals); add it and stop again"
+VISUALS_SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "visuals" / "SKILL.md"
 
 
 class StatePaths(NamedTuple):
@@ -172,6 +174,18 @@ def check_agents(message: str, call_lines: list[str], /) -> list[str]:
     ]
 
 
+def read_visuals_guidance() -> str:
+
+    try:
+        text = VISUALS_SKILL_PATH.read_text()
+    except OSError:
+        return ""
+    parts = text.split("---", 2)
+    body = parts[2].strip() if text.startswith("---") and len(parts) == 3 else text.strip()
+
+    return f"\nThe visuals skill, so it needs no load:\n{body}" if body else ""
+
+
 def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
 
     tool_names = [line.split("\t", 1)[0] for line in call_lines]
@@ -207,16 +221,16 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
                 f'the turn ran agents or edited files ({calls} calls), so the closing message needs the job status, as '
                 f'"## NAME" lines: {"; ".join(missing)}; open it with one picture (harness:visuals)'
             )
-        if not is_deferred:
-            all_call_lines = [*read_lines(carried_path), *call_lines]
-            soft += check_agents(message, all_call_lines)
-            has_agent_call = any(line.split("\t", 1)[0] in AGENT_TOOLS for line in all_call_lines)
-            if has_agent_call and not missing and not has_picture(raw_message, call_lines):
-                if picture_path.exists():
-                    soft.append("the status has no picture; open a big status with one (harness:visuals)")
-                else:
-                    write_atomic(picture_path, "1")
-                    hard.append("the turn ran agents, so the status opens with one picture: a table with 🟢 🟡 🔴 marks, bars or a widget (harness:visuals); add it and stop again")
+    if (calls >= min_calls or not missing) and not is_deferred:
+        all_call_lines = [*read_lines(carried_path), *call_lines]
+        soft += check_agents(message, all_call_lines)
+        has_agent_call = any(line.split("\t", 1)[0] in AGENT_TOOLS for line in all_call_lines)
+        if has_agent_call and not missing and not has_picture(raw_message, call_lines):
+            if picture_path.exists():
+                soft.append("the status has no picture; open a big status with one (harness:visuals)")
+            else:
+                write_atomic(picture_path, "1")
+                hard.append(PICTURE_HOLD + read_visuals_guidance())
     count = blocks_path.read_text().strip() if blocks_path.exists() else ""
     blocks = int(count) if count.isdecimal() and count.isascii() else 0
     if hard and blocks < MAX_BLOCKS:
