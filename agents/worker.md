@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Makes one change in the files its brief names, with its tests, and runs only a Judge the brief names, by default none. Use for every change to a product file, large or small; the brief names the files and the judge.
+description: Makes one change in the files its brief names, with its tests, and runs only a Judge the brief names, by default none. Use when a change is one of several independent units, needs a fresh or large context, or is better kept out of the main session's context; the brief names the files and the judge.
 tools: Read, Grep, Glob, Bash, Edit, Write, Skill
 model: sonnet
 skills:

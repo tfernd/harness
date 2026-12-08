@@ -12,7 +12,7 @@
    could not run is accepted only as "not run" and listed.
    A PROBED claim with its command and exit code is not rerun by itself: the checkpoint run covers it. Only DERIVED
    claims and Not proven items are checked.
-   Each Feedback item is applied (a worker for a product file; the project's `AGENTS.md` or rules otherwise) or dropped,
+   Each Feedback item is applied (by the main session, or a worker for a product file; the project's `AGENTS.md` or rules otherwise) or dropped,
    and the `## Agents` line says which.
 4. A new module is wired where the project registers modules.
 5. Update the plan: the unit's row leaves "Next", a decision it settled is recorded, a line it made false is removed.
