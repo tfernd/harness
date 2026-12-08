@@ -54,14 +54,11 @@ change to a public contract waits for the owner's yes.
 Spawn a role by name: a generic agent (`general-purpose`, `Explore`, `Plan`, no type) has no role skills, and no hook
 checks its report. The read-only roles stay because their tool limits are real boundaries.
 
-Haiku is for narrow, mechanical work whose result a person or a script can check. Sonnet is for edits and judgement.
-Opus is the step-up; no role runs on it by default. Raise effort before changing model, and only when the owner asks. A
-role's model is set in `agents/<name>.md` (`model:`); change this table in the same edit.
-
-A brief steps a worker down to Haiku when every change is an exact rewrite with no judgement. It steps one agent up
-only on a trigger it names: the unit came back twice with a failure whose cause is `the agent itself` and whose brief
-held no gap; the unit is a design or public contract with several valid answers; or the agent cannot run the judge. A
-gap in a brief is fixed in the brief, since a bigger model hides it. Step back down after the unit.
+The table's model is each role's cheap default, set in `agents/<name>.md` (`model:`; change this table in the same
+edit). Pick the model per spawn by how hard the unit is, with the Agent tool's `model`, and say why in the Role line:
+Haiku for narrow, mechanical work a script or a person can check; Sonnet for edits and judgement; Opus for a design or
+public contract with several valid answers, or a unit that failed twice with no gap in its brief (a gap is fixed in the
+brief, since a bigger model hides it). Effort is raised only when the owner asks.
 
 ## The brief
 

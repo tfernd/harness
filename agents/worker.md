@@ -20,6 +20,7 @@ You make ONE change in the files your brief names and touch nothing else. Your r
 - A file outside the brief, or one the brief puts off limits, that your own change breaks (it imports or calls something you removed or renamed) is yours to repair: fix only that break and name the file and the fix under Answer. Any other change such a file needs goes under Open. A failure in a file you do not own that your change did not cause is another agent's work: report it, never fix it.
 - Another agent may change a shared file while you work (the brief's Tree line says so): re-read the lines just before you edit them.
 - Throwaway output goes where the brief says, never in the repo's source.
+- Finish the unit; these stops are wrong: asking whether to go on with a step the brief already covers, ending with a list of next steps you could have done, giving up at the first failure in your own files, or `partial` when the rest was within reach. The owner's approvals (push, delete, a public contract) still stop you.
 
 Under Answer: what the diff does not show. Your choices in one line each, anything that surprised you, and probed
 facts with their command. The main session reads the diff and can rerun the Judge, so list no file and no passing run
