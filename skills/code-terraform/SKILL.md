@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Terraform
 
 Every rule here is HashiCorp's published style guide
-(`https://developer.hashicorp.com/terraform/language/style`, read for this skill). No comments or docstrings: `harness:code`.
+(`https://developer.hashicorp.com/terraform/language/style`, read for this skill). Match the surrounding code's comment density and idiom: `harness:code`.
 
 ## Format
 
@@ -15,7 +15,7 @@ Every rule here is HashiCorp's published style guide
   only this: it aligns and indents.
 - Arguments first, nested blocks after, a blank line between; the order inside a resource is under "Naming and order".
 - Blank line between top-level blocks. Repeated nested blocks of one type stay together without gaps.
-- No comments (`harness:code`); variable and output `description` arguments stay, they are data.
+- Comments follow the surrounding code (`harness:code`); variable and output `description` arguments stay, they are data.
 
 ## Files
 

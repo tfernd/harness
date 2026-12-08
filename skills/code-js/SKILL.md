@@ -9,7 +9,7 @@ disable-model-invocation: true
 Goal: code a reader checks by eye or a tool checks for them: types that cannot lie, errors that surface, modules with
 one job. Long lists and tool starters: `references/rules.md`, `references/biome-tsconfig.md`.
 
-No comments or docstrings: `harness:code`. Web pages: `harness:code-html-css`.
+Match the surrounding code's comment density and idiom: `harness:code`. Web pages: `harness:code-html-css`.
 
 ## Runtime and form
 

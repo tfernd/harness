@@ -9,10 +9,11 @@ Language rules: `harness:code-python`, `harness:code-js`, `harness:code-html-css
 `harness:code-shell`, `harness:code-sql`, `harness:code-yaml`, `harness:code-make`, `harness:code-mathematica`. Casing and idiom per language:
 `references/languages.md`. Moving, renaming, splitting or merging code: `references/refactor.md`.
 
-## No comments, no docstrings
+## Comments and docstrings
 
-- No comments, no docstrings, no doc comments (`/** */`, `///`). Names, types, small functions and tests carry the
-  meaning. Needing a comment means the code should be clearer: rename (Naming below), split, or type it.
+- Match the surrounding code's comment density, docstring habit and idiom; a file with none gets none. Names, types, small
+  functions and tests carry the meaning, so rename (Naming below), split or type before commenting. When the project turns
+  the comment rules on (owner file, `lint`), the lint note says so: then no comments, no docstrings, no doc comments (`/** */`, `///`).
 - Never a comment about a change: no `# removed X`, `# was Y`, `# now uses Z`, `# moved to`, no commented-out code.
   The diff and the commit message say it.
 - A missing branch raises with a message (`NotImplementedError`, `throw new Error`). Missing work goes in the
@@ -35,7 +36,7 @@ expression is split into named parts (Compound expressions below), never across 
 ## Naming
 
 Code is read by agents that trust a name and do not reread the body. A misleading or empty name is a bug. The name
-carries the meaning, so a comment or docstring means the name is wrong: rename first.
+carries the meaning, so a comment that restates a name means the name is wrong: rename first.
 
 ### Functions
 
@@ -88,4 +89,4 @@ is_valid = is_positive and has_label and is_allowed
 ## What no tool checks
 
 Whether a name says enough without a comment ("would the code be harder to read without this name being clearer?"), whether a name is true to the body, whether two names mean one concept, and whether a domain word is the owners'.
-A linter checks casing at most (the ruff starter ignores line length, `E501`); the reviewer reads for the rest (`harness:review`). Python comments, docstrings, split statements and missing annotations are checked by the lint hook (`harness:code-python`); other languages are not.
+A linter checks casing at most (the ruff starter ignores line length, `E501`); the reviewer reads for the rest (`harness:review`). Python split statements and missing annotations (and comments and docstrings, when the owner file turns those rules on) are checked by the lint hook (`harness:code-python`); other languages are not.

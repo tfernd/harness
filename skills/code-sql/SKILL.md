@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Snowflake SQL
 
-No comments or docstrings: `harness:code`. The `snow` CLI: `harness:snowflake-cli`.
+Match the surrounding code's comment density and idiom: `harness:code`. The `snow` CLI: `harness:snowflake-cli`.
 
 ## Style
 

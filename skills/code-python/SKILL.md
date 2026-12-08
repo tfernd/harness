@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Python
 
-No comments or docstrings: `harness:code`. Tests: `harness:testing`.
+Match the surrounding code's comment density and idiom: `harness:code`. Tests: `harness:testing`.
 
 ## Procedure
 
@@ -73,9 +73,9 @@ No comments or docstrings: `harness:code`. Tests: `harness:testing`.
 targets say; a project without a config starts from `references/pyproject-ruff.md`, which holds the line length, the
 rule set and the complexity limit.
 
-The plugin's lint hook (`hooks/lint.py`, rules `comment`, `docstring`, `split`, `untyped`, `tensor`, `tolerance`) notes each new finding after
+The plugin's lint hook (`hooks/lint.py`, rules `split`, `untyped`, `tensor`, `tolerance` by default, plus `comment` and `docstring` when the owner file lists them) notes each new finding after
 an edit of a `.py` file and refuses a commit that adds one; `bin/harness-lint [--all] [paths...]` runs it by hand. It
-reports only findings new against `HEAD`. It flags comments, docstrings, a statement on more than one line and a missing
+reports only findings new against `HEAD`. It flags a statement on more than one line and a missing
 annotation; a table (an assignment of a list, tuple, set or dict with each element on its own single line) is not a
 split; `split` is off when the project's formatter config owns layout, `docstring` when ruff selects `D`.
 

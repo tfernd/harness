@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Shell
 
-No comments or docstrings: `harness:code`. One-off commands in a tool call: `harness:tool-habits`.
+Match the surrounding code's comment density and idiom: `harness:code`. One-off commands in a tool call: `harness:tool-habits`.
 
 ## When shell fits
 

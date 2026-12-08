@@ -2848,7 +2848,7 @@ OWNERSHIP_CASES = (
 def lint(name: str, text: str, found: str = "", /, *, path: str = "a.py", head: str | None = None, rules: tuple[str, ...] | None = None, setup: tuple[str, ...] | None = None, files: tuple[tuple[str, str], ...] = (), **options: object) -> Case:
 
     event = {"tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/{path}"}}
-    config = {} if rules is None else {"lint": {"rules": list(rules)}}
+    config = LINT_ALL_RULES if rules is None else {"lint": {"rules": list(rules)}}
     if head is None:
         placed = ((path, text), *files)
         git = setup if setup is not None else ()
@@ -2860,6 +2860,7 @@ def lint(name: str, text: str, found: str = "", /, *, path: str = "a.py", head: 
     return Case(name, ("lint.py",), event, False, found, config, files=placed, git=git, **silent, **options)
 
 
+LINT_ALL_RULES = {"lint": {"rules": ["comment", "docstring", "split", "untyped", "tensor", "tolerance"]}}
 STAGED_NEW = ("git init -q",)
 SPLIT_ONLY = ("split",)
 TENSOR_ONLY = ("tensor",)
@@ -2929,11 +2930,12 @@ LINT_CASES = (
     lint("lint: a file that is not python gives no note", "x = 1  # why\n", path="a.txt"),
     lint("lint: a file under a virtual environment gives no note", "x = 1  # why\n", path=".venv/lib/a.py"),
     lint("lint: a file outside the project gives no note", "x = 1  # why\n", path="../outside.py"),
+    Case("lint: with the plugin defaults a comment and a docstring are not flagged", ("lint.py",), {"tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, config={}, files=(("a.py", '"""about"""\nx = 1  # why\n'),), is_silent=True),
     lint("lint: the owner file can turn every rule off", "x = 1  # why\n", rules=()),
     lint("lint: the owner file can turn one rule off", "x = 1  # why\n", rules=("docstring", "split", "untyped")),
     lint("lint: the owner file keeps another rule on", "x = 1  # why\n", "a.py:1: comment:", rules=("comment",)),
     lint("lint: a note holds at most ten lines then counts the rest", "".join(f"# c{number}\n" for number in range(13)) + "x = 1\n", "and 3 more"),
-    Case("lint: the dispatcher routes a Write to the lint hook", ("hooks.json", "PostToolUse"), {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, "a.py:1: comment:", {}, files=(("a.py", "x = 1  # why\n"),)),
+    Case("lint: the dispatcher routes a Write to the lint hook", ("hooks.json", "PostToolUse"), {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, "a.py:1: comment:", LINT_ALL_RULES, files=(("a.py", "x = 1  # why\n"),)),
     Case("lint: the dispatcher does not route a Bash call to the lint hook", ("hooks.json", "PostToolUse"), {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "true"}}, False, lacks="comment:", config={}, files=(("a.py", "x = 1  # why\n"),)),
     lint("lint: a table of calls on their own lines is not a finding", "CASES = (\n    f(1),\n    f(2),\n)\n", rules=SPLIT_ONLY),
     lint("lint: a dict of entries on their own lines is not a finding", 'TABLE = {\n    "a": 1,\n    "b": 2,\n}\n', rules=SPLIT_ONLY),
@@ -3182,7 +3184,6 @@ def run_prepared_case(case: Case, hooks: Path, root: Path, environment: dict[str
 COMMIT_COMMAND = f"git commit -m '{GOOD_MESSAGE}'"
 LINT_NEW_FILE = ("git init -q", "git add -A")
 LINT_BASE = ("git init -q", "git add -A", "git commit -qm base")
-LINT_ALL_RULES = {}
 
 
 def rewrite(path: str, text: str, /) -> str:

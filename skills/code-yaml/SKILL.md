@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # YAML
 
-No comments or docstrings: `harness:code` (a YAML comment is a comment too). CI file basics: the last section.
+Match the surrounding code's comment density and idiom: `harness:code` (a YAML comment is a comment too). CI file basics: the last section.
 
 ## Traps
 

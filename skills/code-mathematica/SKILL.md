@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Mathematica
 
-No comments or docstrings: `harness:code`. Tolerances and judges: `harness:testing`. Claim kinds with a tested line each:
+Match the surrounding code's comment density and idiom: `harness:code`. Tolerances and judges: `harness:testing`. Claim kinds with a tested line each:
 `references/claims.md`. Functions that look right and are not: `references/traps.md`. The claim library to copy:
 `references/library.md`.
 
