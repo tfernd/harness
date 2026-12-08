@@ -37,8 +37,7 @@ SQL itself (DDL, dynamic tables, procedures, cost): `harness:code-sql`. No comme
 
 - Project definitions live in `snowflake.yml`; commands read it from the project folder. Edit the file, then deploy.
 - Snowpark: `snow snowpark build`, then `snow snowpark deploy` (a write). Artifacts go to a stage the definition names.
-- Repos: `snow git` commands work on a Git repository object in Snowflake; fetching it is a write.
-- Apps and Streamlit: `snow app` and `snow streamlit` commands read their definition; deploy and run are writes.
+- Repos (`snow git` fetch), apps and Streamlit (`snow app`, `snow streamlit` deploy and run) are writes.
 
 ## Credentials
 

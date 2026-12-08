@@ -14,22 +14,12 @@ Match the surrounding code's comment density and idiom: `harness:code` (a YAML c
 |---|---|
 | YAML 1.1 parsers (PyYAML) read `yes`, `no`, `on`, `off` as booleans (the Norway problem: `NO` for a country code); YAML 1.2 parsers only `true` and `false` | Quote such strings either way: `"no"`, `"on"` |
 | `3.10` is the float 3.1; `1.20` is 1.2 | Quote versions: `"3.10"` |
-| `0755` is octal, `08` may be a string, `1e3` a float, `~` and `null` are null, `12:30` a sexagesimal number | Quote them when they are strings; write file modes as quoted strings where the tool takes strings |
-| Leading zeros (`007`) lose the zeros | Quote the identifier |
+| `0755` is octal, `007` loses its zeros, `08` may be a string, `1e3` a float, `~` and `null` are null, `12:30` a sexagesimal number | Quote them when they are strings; write file modes as quoted strings where the tool takes strings |
 | `: ` or ` #` inside a plain scalar ends or splits it; a leading `*`, `&`, `!`, `%`, `@`, `` ` `` starts a tag, anchor or alias | Quote the value (double quotes allow escapes, single quotes do not) |
 | Tabs | Spaces only |
 | Mixed indent | One width (two spaces) in the whole file; a list under a key is indented the same way throughout |
 | Duplicate keys: most parsers keep the last one silently | Never repeat a key in one mapping |
 | Anchors and aliases (`&a`, `*a`) work only within one file; GitHub Actions supports anchors since 2025-09-18 but not merge keys (`<<:`) | Use them only where the tool accepts them; otherwise repeat the value or use a template |
-
-Block scalars:
-
-| Form | Newlines | Use |
-|---|---|---|
-| `\|` | kept | scripts, multi-line text |
-| `>` | folded to spaces | long single-line text |
-| `\|-` / `>-` | final newline stripped | when the trailing newline matters |
-| `\|+` / `>+` | all trailing newlines kept | rare |
 
 Keep a script in a `run:` block short; a long one is a file under `scripts/` (`harness:code-shell`).
 
@@ -50,7 +40,6 @@ Keep a script in a `run:` block short; a long one is a file under `scripts/` (`h
 
 ## GitHub Actions
 
-- SHA pins, `permissions:` and `concurrency:`: CI file basics, below.
 - Never put `${{ }}` of untrusted input (`github.event.*.title`, `body`, branch names, `head_ref`) inside `run:`:
   it is script injection. Pass it through `env:` and use the shell variable.
 - `timeout-minutes` on each job.
@@ -71,9 +60,8 @@ whether a pinned SHA belongs to the release you meant.
 
 - Run the project's own check target (`make check`), so CI and a laptop agree; no second copy of the commands.
 - Pin every third-party action to a full commit SHA, with the tag in a trailing comment (`@<sha> # v4.1.0`), which Dependabot and Renovate read.
-- Give the workflow the least permission it needs (`permissions:` at the top, read-only by default).
 - No secret is printed: no `echo` of one, no `set -x` near one, no secret in an argument that logs.
-- A slow job caches what is slow and cancels a superseded run (`concurrency`):
+- `permissions:` at the top, read-only by default; a slow job caches what is slow and cancels a superseded run (`concurrency`):
 
   ```yaml
   permissions:

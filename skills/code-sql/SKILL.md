@@ -12,7 +12,7 @@ Match the surrounding code's comment density and idiom: `harness:code`. The `sno
 
 - Uppercase keywords, lowercase snake_case names, one clause per line, one column per line.
 - Explicit column lists: no `SELECT *` in a view, dynamic table or `INSERT`.
-- CTEs over nested subqueries; name each CTE by `harness:code`.
+- CTEs over nested subqueries.
 - Qualified names (`db.schema.object`) in deploy scripts, so a script never depends on the session's current schema.
 - One object per file in a deploy folder, named for the object.
 
@@ -62,14 +62,12 @@ A script runs twice with the same result.
 - `TARGET_LAG` chosen from the consumer's need, not the smallest allowed; a shorter lag costs more refreshes.
 - `WAREHOUSE` named, sized to the refresh.
 - `REFRESH_MODE` is `AUTO` (default), `INCREMENTAL` or `FULL`. `AUTO` resolves once at creation and never re-evaluates, so set `INCREMENTAL` explicitly when you need it; creation fails if the query cannot be incremental.
-  Check the mode in use with `SHOW DYNAMIC TABLES` and the refresh history (`TABLE(INFORMATION_SCHEMA.DYNAMIC_TABLE_REFRESH_HISTORY(...))`), not by assumption.
+  Check the mode in use with `SHOW DYNAMIC TABLES` and the refresh history (`TABLE(INFORMATION_SCHEMA.DYNAMIC_TABLE_REFRESH_HISTORY(...))`).
 - `RANDOM()` and `UUID_STRING()` in the select list force a full refresh; current-time functions are supported only in `WHERE`, `HAVING` and `QUALIFY`.
 - A table that feeds another dynamic table: `TARGET_LAG = DOWNSTREAM`, so only the last one sets the pace.
-- An explicit column list in the defining query: a source column added later does not change the table by surprise.
 
 ## Procedures and UDFs
 
-- `LANGUAGE` named (`SQL`, `PYTHON`, `JAVASCRIPT`, `JAVA`, `SCALA`).
 - `EXECUTE AS OWNER` or `CALLER` chosen on purpose: `OWNER` runs with the owner's rights (grant `USAGE` narrowly);
   `CALLER` runs with the caller's. Write it out, never rely on the default.
 - Arguments bound: `:name` in Snowflake Scripting, `?` with `USING` in `EXECUTE IMMEDIATE`. Never build SQL by concatenating input.

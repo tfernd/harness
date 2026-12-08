@@ -6,15 +6,11 @@ disable-model-invocation: true
 
 # Terraform
 
-Every rule here is HashiCorp's published style guide
-(`https://developer.hashicorp.com/terraform/language/style`, read for this skill). Match the surrounding code's comment density and idiom: `harness:code`.
+HashiCorp's published style guide (`https://developer.hashicorp.com/terraform/language/style`, read for this skill) plus the owner's rules below. Match the surrounding code's comment density and idiom: `harness:code`.
 
 ## Format
 
-- Two spaces per nesting level. Align the `=` of consecutive single-line arguments. `terraform fmt` does this, and
-  only this: it aligns and indents.
 - Arguments first, nested blocks after, a blank line between; the order inside a resource is under "Naming and order".
-- Blank line between top-level blocks. Repeated nested blocks of one type stay together without gaps.
 - Comments follow the surrounding code (`harness:code`); variable and output `description` arguments stay, they are data.
 
 ## Files
@@ -29,14 +25,13 @@ Every rule here is HashiCorp's published style guide
 | `outputs.tf` | outputs, in one stable order (alphabetical by default) |
 | `locals.tf` | shared locals; file-only locals sit at the top of that file |
 
-Split a large `main.tf` by domain (`network.tf`, `storage.tf`, `compute.tf`). `override.tf` is rare.
+Split a large `main.tf` by domain (`network.tf`, `storage.tf`, `compute.tf`).
 Local modules live in `./modules/<module_name>`.
 
 ## Naming and order
 
 - Descriptive nouns with underscores, for resources, variables, outputs and locals alike. Do not repeat the resource
   type in its name (`aws_instance.web`, not `aws_instance.web_instance`).
-- Type and name are both quoted in a declaration.
 - Data sources before the resources that use them. Inside a resource: `count`/`for_each` (then a blank line),
   plain arguments, block arguments, `lifecycle`, `depends_on`.
 - `count` for nearly identical copies and for optional creation (`count = var.enabled ? 1 : 0`); `for_each` when each
@@ -60,7 +55,7 @@ Local modules live in `./modules/<module_name>`.
   (`version` is ignored for local modules).
 - A git-sourced module in stage, prod and any shared environment pins to a release tag, a major-line tag or a commit SHA
   (`?ref=`), never a branch; a sandbox may use a branch while testing.
-- Never commit state files, `.terraform/`, saved plans, or `.tfvars` with secrets. Commit `.terraform.lock.hcl` in root
+- Never commit state files, `.terraform/`, saved plans, or `.tfvars` with secrets, or build artifacts (zips). Commit `.terraform.lock.hcl` in root
   configurations only, never in a child module; commit the `.gitignore` and a README. Prefer short-lived credentials or a secrets manager to static keys.
 - Share data between workspaces through `tfe_outputs` and provider data sources; avoid sharing full state files.
 
@@ -77,7 +72,6 @@ Local modules live in `./modules/<module_name>`.
   by hand, and say what only a plan can prove.
 - The repo's own pre-commit hook is the gate; run it once per unit, in its batch. `fmt` and `validate` (below)
   are the fallback when the repo has none.
-- Never commit build artifacts (zips, plans, state, `.terraform/`).
 - A branch gone stale after another merge is updated from the base before pushing.
 - A change to a folder's `.tf` or `.tfvars` updates that folder's README in the same commit.
 - JSON inside a `.tfvars` string is parsed in the gate (`jsondecode` or a JSON linter); `validate` does not check it.

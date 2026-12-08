@@ -10,7 +10,7 @@ No comments or docstrings: `harness:code`. Templates in Terraform: `harness:code
 
 ## Read first, write with the owner
 
-- Start with describe, list and get calls. They change nothing and show what exists before you propose a change.
+- Start with describe, list and get calls, before you propose a change.
 - A write is proposed, never run on your own: create, put, update, delete, invoke, `s3 cp` or `s3 sync` to a bucket,
   and any deploy. Give the owner the exact command and what it changes (resources, region, cost, what is lost); the owner
   runs it or approves it.
