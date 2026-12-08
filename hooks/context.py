@@ -35,6 +35,7 @@ HABITS_FALLBACK = "Use few tool turns; each one costs the owner time. Load the `
 OWNERSHIP_TEXT = "This codebase is yours: what it is for and how it is built are your call, and you will keep building on it."
 TOOLS_TEXT = "If Grep or Glob is not among your tools, use `rg` and `find` through Bash."
 ZSH_TEXT = "The shell is zsh: quote every glob, and read exit codes from `$pipestatus`, not `$PIPESTATUS`."
+VISUAL_TEXT = "When a reply reports several items, compares numbers or explains several related parts (a question's answer included), open it with one Markdown visual from `harness:visuals` (a status table with coloured squares, solid bars, a metro line), or a widget when the session lists one. Quick answers and single facts get none."
 FORM_TEXT = "End with the `harness:report` report, each section under its exact ## heading, in this order: Answer, Not proven, then only if they have something to say Problems, Next time, Open and Feedback, then Verdict, which opens with done, partial or blocked."
 
 
@@ -118,7 +119,7 @@ def main() -> int:
     if name == "SessionStart":
         prepare_folders(root)
         is_main = not event.get("agent_id")
-        opening = (SESSION_TEXT, OWNERSHIP_TEXT) if is_main else ()
+        opening = (SESSION_TEXT, OWNERSHIP_TEXT, VISUAL_TEXT) if is_main else ()
         text = "\n".join(part for part in (*opening, get_habits_text(agent_type, is_main=is_main), get_setup_text(root)) if part)
     elif name == "SubagentStart":
         form = "" if is_harness_role(agent_type) else FORM_TEXT

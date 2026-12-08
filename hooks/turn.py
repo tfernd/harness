@@ -27,10 +27,17 @@ INTERIM_NOTICE = re.compile(r"is waiting on its own background work|has not repo
 FINISHED_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 AGENTS_HEADING = "## Agents"
-PICTURE_MARKS = re.compile("[\U0001f7e2\U0001f7e1\U0001f534⚪█░─-╿▶]")
+COLOUR_MARKS = "\U0001f7e2\U0001f7e1\U0001f534⚪\U0001f7e5\U0001f7e7\U0001f7e8\U0001f7e9\U0001f7e6\U0001f7ea⬜"
+SQUARE_MARKS = "\U0001f7e5\U0001f7e7\U0001f7e8\U0001f7e9\U0001f7e6\U0001f7ea⬜"
+TABLE_ROW_MARKS = re.compile(rf"^[ \t]*\|.*[{COLOUR_MARKS}█░●○◆]", re.M)
+SQUARE_LINE = re.compile(rf"^[ \t]*[{SQUARE_MARKS}]{{2,}}", re.M)
+BAR_LINE = re.compile(r"^[ \t]*[█░]{2,}", re.M)
+CODE_BAR = re.compile(rf"`[^`\n]*[█░{SQUARE_MARKS}]{{2,}}[^`\n]*`")
+FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
+DRAWING_MARKS = re.compile("[─-╿▶▼●○◆×█░]")
 WIDGET_TOOL_PART = "show_widget"
 CHART_TOOL = "mcp__easel__chart"
-PICTURE_HOLD = "the turn ran agents, so the status opens with one picture: a table with 🟢 🟡 🔴 marks, bars or a widget (harness:visuals); add it and stop again"
+PICTURE_HOLD = "the turn ran agents, so the status opens with one picture: a table with coloured marks (🟢 🟡 🔴 or squares 🟥 🟨 🟩), solid bars, a fenced line drawing or a widget (harness:visuals); add it and stop again"
 VISUALS_SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "visuals" / "SKILL.md"
 
 
@@ -194,7 +201,12 @@ def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
     tool_names = [line.split("\t", 1)[0] for line in call_lines]
     has_widget = any(WIDGET_TOOL_PART in name or name == CHART_TOOL for name in tool_names)
 
-    return has_widget or PICTURE_MARKS.search(raw_message) is not None
+    if has_widget:
+        return True
+    has_block = any(DRAWING_MARKS.search(fenced) for fenced in FENCE.findall(raw_message))
+    has_line = any(pattern.search(raw_message) for pattern in (TABLE_ROW_MARKS, SQUARE_LINE, BAR_LINE, CODE_BAR))
+
+    return has_block or has_line
 
 
 def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
@@ -203,7 +215,7 @@ def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
     if count_running_agents([*transcript, notice]) > 0:
         return ""
     headings = "; ".join(f"## {name}" for name in HEADINGS)
-    lead = "This wake closes a batch of agents, so the closing status opens with one picture (a table with 🟢 🟡 🔴 marks, bars or a widget) and then has these headings: "
+    lead = "This wake closes a batch of agents, so the closing status opens with one picture (a table with coloured marks, 🟢 🟡 🔴 or squares 🟥 🟨 🟩, solid bars, a fenced line drawing or a widget) and then has these headings: "
     tail = f"{headings}, plus an \"{AGENTS_HEADING}\" section naming each agent; write them in the one message you end on, so the turn is not held for them."
 
     return lead + tail + read_visuals_guidance()
