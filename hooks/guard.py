@@ -114,6 +114,7 @@ WAIT_FOLLOWED = "followed"
 WAIT_PEEKERS = frozenset({"pgrep", "ps", "pidof"})
 WAIT_NO_OPS = frozenset({"true", ":", "date"})
 WAIT_PRINTERS = frozenset({"echo", "printf"})
+WAIT_LOOKERS = frozenset({"cat", "tail", "head", "less", "wc", "ls"})
 WAIT_STRUCTURE = frozenset({"done", "fi", "esac", "for", "if", "case", "select", "}", ")"})
 TASK_OUTPUT_PATH = re.compile(r"/tasks/([A-Za-z0-9_-]+)\.output")
 SPILL_RULE = "spill"
@@ -2398,8 +2399,8 @@ def get_wait_verdict(event: dict, /) -> WaitVerdict:
     kind = classify_wait(pieces)
     words = text if is_read else " ".join(word for piece in pieces for word in (piece.name, *piece.arguments))
     named = list(dict.fromkeys(TASK_OUTPUT_PATH.findall(words)))
-    has_leading_sleep = bool(pieces) and pieces[0].name == "sleep"
-    if not kind and not named and not has_leading_sleep:
+    is_sleep_then_look = bool(pieces) and pieces[0].name == "sleep" and all(piece.name in WAIT_LOOKERS or piece.name in WAIT_STRUCTURE or is_wait_piece(piece) or is_no_op_piece(piece) for piece in pieces[1:])
+    if not kind and not named and not is_sleep_then_look:
         return WaitVerdict()
     pending = get_pending_or_starting_jobs(event, session, str(event.get("agent_id") or ""))
     followed = WAIT_FOLLOWED_NOTE if kind == WAIT_FOLLOWED or not kind else ""
@@ -2408,7 +2409,7 @@ def get_wait_verdict(event: dict, /) -> WaitVerdict:
             return WaitVerdict(WAIT_LOOP_MESSAGE + followed)
 
         return WaitVerdict()
-    if kind or has_leading_sleep:
+    if kind or is_sleep_then_look:
         return WaitVerdict(WAIT_MESSAGE.format(task_id=pending[0].task_id) + followed)
     outputs = {job.task_id: job.output_path for job in pending if job.task_id in named}
     unchanged = [task_id for task_id, output_path in outputs.items() if is_look_unchanged(session, task_id, output_path)]
