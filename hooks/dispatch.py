@@ -22,14 +22,12 @@ ROUTES = {
     "PreToolUse": (
         ("", "progress.py", ""),
         ("SubagentHandback", "report_gate.py", "handback"),
-        ("Agent|Task", "spawn_cap.py", "pre"),
         ("Bash|Write|Edit|NotebookEdit|Read", "guard.py", ""),
         ("Bash|Write|Edit|NotebookEdit|Read", "skill_gate.py", ""),
         ("Bash", "commit_gate.py", ""),
     ),
     "PostToolUse": (
         ("Agent|Task|Edit|Write|NotebookEdit|Bash", "turn.py", "add"),
-        ("Agent|Task", "spawn_cap.py", "post"),
         ("Edit|Write", "lint.py", ""),
     ),
     "UserPromptSubmit": (("", "turn.py", "reset"), ("", "context.py", "")),

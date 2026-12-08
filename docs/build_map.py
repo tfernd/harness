@@ -80,7 +80,6 @@ HOOK_WIRES = (
     ("progress.py", "agent progress note", "inject", ("main",)),
     ("lint.py", "Python style findings", "inject", ("main", "agents", "skill:code-python")),
     ("turn.py", "closing status", "check", ("main",)),
-    ("spawn_cap.py", "Opus spawn cap", "check", ("main",)),
 )
 WIRE_KINDS = (
     ("spawn", "main session spawns an agent", True),
@@ -283,7 +282,7 @@ SKILL_KINDS = (
     Kind("Habits", "Cheap tool calls, every session.", ("tool-habits",)),
 )
 HOOK_KINDS = (
-    Kind("Guards", "Refuse a risky call before it runs.", ("guard.py", "commit_gate.py", "spawn_cap.py")),
+    Kind("Guards", "Refuse a risky call before it runs.", ("guard.py", "commit_gate.py")),
     Kind("Gates", "Check what crosses a hand-off.", ("report_gate.py",)),
     Kind("Teachers", "Add a note when it helps.", ("context.py", "skill_gate.py", "progress.py", "lint.py")),
     Kind("Closers", "Hold the turn until it is recorded.", ("turn.py",)),
@@ -293,7 +292,6 @@ HOOK_JOBS = {
     "commit_gate.py": "Refuses a commit message out of form or crediting an AI, and a commit that drops tests without saying why.",
     "progress.py": "Tells the main session what each agent is doing.",
     "report_gate.py": "Sends a report back when a required section is missing; puts sections out of order back in order.",
-    "spawn_cap.py": "Refuses a third agent stepped up to Opus while two run.",
     "context.py": "Starts every session and agent with the tool habits.",
     "skill_gate.py": "Hands an agent the rules for a kind of file before its first edit of one (a one-line note on a read), and the commit rules before a commit.",
     "turn.py": "Holds the main session's turn until it ends with a closing status.",
@@ -339,7 +337,6 @@ RULES = (
     Rule("A report needs its parts and a verdict", "sent-back", "report_gate.py"),
     Rule("An accepted report is saved to a file and its path told", "reminder", "report_gate.py"),
     Rule("A long turn ends with a closing status", "turn", "turn.py"),
-    Rule("A third Opus agent at once is refused", "stopped", "spawn_cap.py"),
     Rule("A turn that ran agents names each one with its verdict", "reminder", "turn.py"),
     Rule("The rules for a kind of file arrive before its first edit", "reminder", "skill_gate.py"),
     Rule("The main session gets a note of what each agent is doing", "reminder", "progress.py"),

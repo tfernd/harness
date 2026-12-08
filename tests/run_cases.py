@@ -3246,15 +3246,6 @@ GATE_SESSION_READ = {"tool_name": "Read", "tool_input": {"file_path": "app.py"},
 GATE_SKILL = '"Harness skill text: harness:code-python'
 GATE_PRIOR_EDIT = ((("skill_gate.py",), GATE_SESSION_EDIT),)
 GATE_PRIOR_READ = ((("skill_gate.py",), GATE_SESSION_READ),)
-SPAWN_FILE = "data/opus-agents/case-session.tsv"
-SPAWN_EVENT = {"session_id": SESSION, "tool_name": "Agent", "tool_use_id": "toolu_new", "tool_input": {"model": "opus", "description": "x"}, "background_tasks": [{"id": "a1", "type": "subagent", "status": "running"}, {"id": "a2", "type": "subagent", "status": "running"}]}
-SPAWN_TWO = ((SPAWN_FILE, "a\ta1\na\ta2\n"),)
-
-
-def spawn(name: str, blocks: bool, text: str = "", /, *, event: dict | None = None, **options: object) -> Case:
-    return Case(name, ("spawn_cap.py", "pre"), {**SPAWN_EVENT, **(event or {})}, blocks, text, **options)
-
-
 SESSION_GATE_CASES = (
     skill_gate("skill gate: a Read gives one line naming the skill, not its text", "app.py", True, "load harness:code-python with the Skill tool before editing", event=READ_APP, lacks="Harness skill text:"),
     skill_gate("skill gate: an edit still gives the full text", "app.py", True, "Harness skill text: harness:code-python"),
@@ -3276,24 +3267,7 @@ GUARD_AGENT_ASK_CASES = (
     Case("ask text: a sub-agent's Read of a secret is told to report it under Open", ("guard.py",), {"tool_name": "Read", "tool_input": {"file_path": ".env"}, "agent_id": "agent-case1"}, True, "put it under Open in your report"),
     bash("ask text: the main session still hears the owner approves", "aws s3 rm s3://b/k", True, "have the owner approve it", config=None),
 )
-SPAWN_CASES = (
-    spawn("spawn cap: a third Opus spawn is refused", True, "(rule: opus-cap)", files=SPAWN_TWO),
-    spawn("spawn cap: a second Opus spawn passes", False, files=((SPAWN_FILE, "a\ta1\n"),)),
-    spawn("spawn cap: an agent no longer running is not counted", False, files=((SPAWN_FILE, "a\ta1\na\ta9\n"),)),
-    spawn("spawn cap: two launches not yet started count", True, "(rule: opus-cap)", event={"background_tasks": []}, files=((SPAWN_FILE, "p\tt1\t9999999999\np\tt2\t9999999999\n"),)),
-    spawn("spawn cap: a launch whose start was recorded counts once", False, event={"background_tasks": []}, files=((SPAWN_FILE, "p\tt1\t9999999999\np\tt2\t9999999999\nd\tt2\n"),)),
-    spawn("spawn cap: a stale launch is not counted", False, event={"background_tasks": []}, files=((SPAWN_FILE, "p\tt1\t1\np\tt2\t1\n"),)),
-    spawn("spawn cap: a Sonnet spawn passes", False, event={"tool_input": {"model": "sonnet"}}, files=SPAWN_TWO),
-    spawn("spawn cap: a spawn with no model passes", False, event={"tool_input": {"description": "x"}}, files=SPAWN_TWO),
-    spawn("spawn cap: no task list lets the spawn run", False, event={"background_tasks": None}, files=SPAWN_TWO),
-    spawn("spawn cap: no session id lets the spawn run", False, event={"session_id": ""}, files=SPAWN_TWO),
-    spawn("spawn cap: an unreadable state lets the spawn run", False, is_exit_one=True, files=((SPAWN_FILE + "/x", ""),)),
-    spawn("spawn cap: an allowed Opus spawn is recorded as launching", False, wrote=(SPAWN_FILE, "p\ttoolu_new\t")),
-    Case("spawn cap: a started Opus agent is recorded", ("spawn_cap.py", "post"), {**SPAWN_EVENT, "tool_response": {"agentId": "agent-x", "resolvedModel": "claude-opus-5"}}, False, wrote=(SPAWN_FILE, "a\tagent-x")),
-    Case("spawn cap: an agent resolved to Opus is recorded", ("spawn_cap.py", "post"), {**SPAWN_EVENT, "tool_input": {"description": "x"}, "tool_response": {"agentId": "agent-x", "resolvedModel": "claude-opus-5"}}, False, wrote=(SPAWN_FILE, "a\tagent-x")),
-    Case("spawn cap: a started Sonnet agent is not recorded", ("spawn_cap.py", "post"), {**SPAWN_EVENT, "tool_input": {"model": "sonnet"}, "tool_response": {"agentId": "agent-x", "resolvedModel": "claude-sonnet-5"}}, False, not_wrote=(SPAWN_FILE, "a\tagent-x")),
-    Case("spawn cap: the dispatcher refuses the third Opus spawn", ("dispatch.py", "PreToolUse"), SPAWN_EVENT, True, "(rule: opus-cap)", files=SPAWN_TWO),
-)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the hook cases: what the guard refuses, when a report goes back, when the Stop hook holds a turn, and what the context hook says.")
@@ -3301,7 +3275,7 @@ def main() -> int:
     parser.add_argument("--hooks", type=Path, default=HOOKS, help="the hooks folder to judge")
     parser.add_argument("--threads", type=int, default=JOBS, help="cases at once")
     arguments = parser.parse_args()
-    every = [*COMMIT_CASES, *GUARD_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *SPAWN_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
+    every = [*COMMIT_CASES, *GUARD_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
     cases = [case for case in every if arguments.only in case.name]
     failures = 0
     with ThreadPoolExecutor(arguments.threads) as pool:
