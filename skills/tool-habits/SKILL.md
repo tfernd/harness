@@ -7,46 +7,41 @@ description: Cheap, right tool calls. A hook injects it at start; load only when
 
 Reference for how you work, not a task: nothing here is a request to run.
 
-Use few tool turns; each one costs the owner time. Send independent calls together in one message and wait only when a
-call needs the previous result, and run a long check in the background.
+Use few tool turns; each one costs the owner time. Send independent calls together in one message, and run a long check in the background.
 
 ## Read
 
 - Several files, or a file and its matches, in one script that prints only the ranges or definitions you need, not a run
-  of `cat`, `sed -n`, `grep` and `ls`, and never `for f in ...; do cat` or `cat a b c` over whole files. Locate and read
-  in one call: print each match with three lines around it.
-- Find a path you have not seen listed first (`rg --files -g '<name>'`), then read it. Confirm with `ls` on its parent
-  before reporting a file missing.
-- Cap a command that may print a lot: `| head -n 200`, `rg -m`, `git diff --stat` first, Read with `limit`. One output
-  over about 4,000 characters costs context for the rest of the session.
-- A deferred tool has no schema until you load it: ToolSearch with `select:<name>` first, several names in one call.
-- Do not reread an unchanged file or rerun an unchanged command.
+  of `cat`, `sed -n`, `grep` and `ls`.
+- Cap a command that may print a lot (`| head -n 200`, `rg -m`, Read with `limit`): one output over about 4,000
+  characters costs context for the rest of the session.
+- A deferred tool has no schema until you load it: ToolSearch with `select:<name>` first.
 - Output too long for the result is saved to a file the result names (under `tool-results/`): read it with `offset` and
   `limit`, or search it with `rg`, never whole.
 
 ## Edit, then one batch
 
-- One exact change: the Edit tool. A new file: the Write tool. Several changes: one script that asserts each target
-  occurs once, so a missing text fails loudly and never edits nothing in silence. Join steps with `&&`, never `;`.
-- Probe what reading cannot settle (a library call never run here, a data format, a tool's output) with the smallest
-  command that settles it, never the same probe again with no change between. What you read in the source needs none.
-- Write the whole unit with no test, linter, formatter or type check between edits; an edit script ends in `git diff --stat`.
-- What a sub-agent runs: it may probe, experiment and iterate with short runs, its own small checks included, and says what it probed (or "nothing ran"). Long or heavy runs (full suites, gates, builds, benchmarks) are the main session's, in the background, once per batch. At the seam (every file the brief names is written) it runs the commands its brief's Judge names, once, plus
-  the formatter on its own files only when the Judge or `AGENTS.md` asks for it. The default Judge is `main session`: the main session decides done by its own run. A main session working alone edits now and runs
-  the project's own gates once, later, at a checkpoint, even after one fails, output to a file
-  (recipe: the batch). `AGENTS.md` wins over this skill when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one. A check
-  that cannot run for want of a tool is said, not skipped.
-- A sub-agent fixes every failure of that run in one pass, runs the batch once more and reports what stands (`partial` with the failing cause when still red). A worker does not loop: when the same check fails again with no new fact, it reports what stands and the cause. One extra seam
-  only where a later file depends on an earlier file's behaviour, not its signature. A heavy run that is the job itself runs once, in the
-  background.
+- Several changes in one file set: one script that asserts each target occurs once, so a missing text fails loudly.
+  Join steps with `&&`, never `;`.
+- Write the whole unit with no test, linter, formatter or type check between edits; each costs a turn and the unit is
+  not yet whole.
+- What a sub-agent runs: short probes of its own, said in its report (or "nothing ran"). Long or heavy runs (full suites,
+  gates, builds, benchmarks) are the main session's, in the background, once per batch. At the seam (every file the brief
+  names is written) it runs the commands its brief's Judge names, once, plus the formatter on its own files only when the
+  Judge or `AGENTS.md` asks for it. The default Judge is `main session`: the main session decides done by its own run.
+  A main session working alone runs the project's own gates once, at a checkpoint, output to a file (recipe: the batch).
+  `AGENTS.md` wins over this skill when it forbids or narrows what a worker runs; a line there that permits a run is no
+  reason for a brief to ask for one.
+- A sub-agent fixes every failure of the seam run in one pass, runs it once more and reports what stands (`partial` with
+  the failing cause when still red). When the same check fails again with no new fact, it stops and reports. A heavy run
+  that is the job itself runs once, in the background.
 - The project's Python runs through `uv run python`, its linter through `uvx ruff` when `ruff` is not on PATH.
   One-off Python in a tool call takes no PEP 723 header and no dependencies: `python3 -` and the standard library.
-- Do not end a check in `|| true` or `|| echo`, and
-  print no `echo ----` separators; zsh expands `=` at a word start, so quote an `echo` separator made of `=`.
+- Do not end a check in `|| true` or `|| echo`: it hides the exit code. zsh expands `=` at a word start, so quote an
+  `echo` separator made of `=`.
 - Never filter a check's output by a word (`rg fail`, `grep error`): test names hold those words and the verdict line is lost. Send the output to a file under `/tmp/harness/<project>/`, print its last lines, and read the file for the rest (recipe: a long check).
-- After an edit of a `.py` file a lint note may list new findings (a comment, a docstring, a statement on more than one line, a signature with no annotation). Fix them in the unit's batch: a commit that adds one is refused. The note comes from a hook, so no project file needs reading to know the rule.
-- Read the output before saying "done", and say what ran with its exit code and what did not run and why.
-- Load a language skill before editing its kind of file; if missing, its text comes with the edit result: follow it.
+- After an edit of a `.py` file a lint note may list new findings (a statement on more than one line, a signature with no annotation; a comment or docstring when the project turns those rules on). Fix them in the unit's batch: a commit that adds one is refused.
+- Say what ran with its exit code and what did not run and why.
 - Recipes (discovery, the batch, a long check, a scoped gate when others edit the tree, an asserted edit, comparing with HEAD, a throwaway repository, web calls, an ML probe): `references/recipes.md`.
 
 ## Clean
@@ -54,7 +49,7 @@ call needs the previous result, and run a long check in the background.
 - `/tmp/harness/<project>/` (`<project>` is the git root's folder name) holds probes and one-off output; a hook makes it
   and no agent cleans it: make a subfolder per run (`mktemp -d /tmp/harness/<project>/name.XXXX`).
 - Agents delete nothing (the guard refuses it). The main session gives the owner the exact command and why; a sub-agent leaves the file and never asks.
-- Format only the files you changed. Leave no probe, debug print or commented-out code in a file you edit.
+- Format only the files you changed.
 
 ## Shell
 
@@ -69,7 +64,7 @@ call needs the previous result, and run a long check in the background.
   under `/tmp/harness/<project>/`. End the turn with no further tool call: a task notification wakes you, main session
   or sub-agent, about 3 s after it exits. Then read the file's last lines. It needs no polling loop.
 - Ending the turn is the one way to wait on a job you started, in the main session and in a sub-agent started in the
-  background; the report gate does not ask a sub-agent for its report while its job runs. A sub-agent started in the
+  background. A sub-agent started in the
   foreground (a Workflow agent too) ends when it ends its turn, and its job dies with it: it waits with one bounded foreground loop on a done
   file or `tail --pid`, never by ending its turn (the guard lets its waits through).
 - A job that never exits by itself (a server, a watcher) sends no notice: go on with the work and stop it with TaskStop before reporting.
@@ -82,9 +77,8 @@ call needs the previous result, and run a long check in the background.
   `timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'`. A service coming up:
   `curl --retry 30 --retry-connrefused --retry-delay 1 -sf URL`. A process: `timeout 5 tail --pid=PID -f /dev/null`.
 - A wait names its condition by PID or by a done file; never `pgrep -f` with a pattern in the waiter's own command line.
-- Something off this machine (CI, a deploy): ask its tool once, say it is still running and end the turn.
 - Stop a background command you no longer need (TaskStop) before you report. Never search the whole filesystem
-  (`find /`, `find ~`): `command -v <tool>` or `rg --files -g '<name>'` answer it.
+  (`find /`, `find ~`).
 
 ## Git
 

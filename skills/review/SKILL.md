@@ -42,7 +42,6 @@ classes to skip (what CI already enforces), an "always check" list, and accepted
 ## Dropped by kind
 
 - A finding that is only style, only a diagnostic a tool already prints, or only clean-up is dropped unless the brief asks for B or C.
-- A claim about behaviour cites `path:line`; a guess from a name is unsure.
 
 ## Converging
 
@@ -58,9 +57,8 @@ classes to skip (what CI already enforces), an "always check" list, and accepted
 One entry: `path:line` with the line's text (lines move), the severity, the command that shows it with its output (or why
 no test would catch it), a one-line fix. Findings are sorted A, B, C. A finding survives only with that command and
 output; a suspicion without them is reported as unsure, not as a finding: unsure items go in a separate list after C.
-The output must show the stated cause failing, not only that something fails. Rerun each finding's command on the
-current tree just before reporting; one that no longer shows is reported as fixed, not as a finding.
-"No findings" is a valid result; never pad a review to look thorough. The main session reruns a finding's command
+The output must show the stated cause failing, not only that something fails. A finding whose command no longer shows
+on the current tree is reported as fixed. "No findings" is a valid result. The main session reruns a finding's command
 before relaying it (`harness:orchestrator`, its accept reference).
 
 ## Lenses a brief may add (on its `Role:` line, for example `Role: reviewer, lens: Interface`)
@@ -94,12 +92,11 @@ pull request. Scope, run, read order and checklist: `references/branch.md`.
 
 For the worker or author fixing its own failing test or gate; a reviewer only reports.
 
-1. **Reproduce** with the smallest case (one test id, one input) only when the run's output does not show the cause; one you cannot reproduce is reported.
-2. **Read every failure of the run** (summary and last frames; one error at one line is one cause), group them by cause
-   and **find each cause** (the line and the input; probe if reading cannot settle it) before changing code.
+1. **Reproduce** with the smallest case only when the run's output does not show the cause; one you cannot reproduce is reported.
+2. **Read every failure of the run**, group them by cause and find each cause before changing code.
 3. **Fix it in the unit that made it,** not where it shows. Never loosen a test, bound or tolerance, never guard
    downstream of the bug. A failure in a file your brief does not name is reported, not fixed.
-4. **Grep the callers,** fix every cause, then rerun the whole batch once. A failed call is split, never retried unchanged.
+4. Fix every cause, then rerun the whole batch once. A failed call is split, never retried unchanged.
 
 A worker's second run of the judge is its last unless a new fact changes the fix: if it is still red the worker reports `partial` with what fails, the cause and what it tried. Two failed fixes
 on one hypothesis end the work too (`references/debug.md`).

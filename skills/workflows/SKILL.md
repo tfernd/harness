@@ -40,22 +40,18 @@ without a scout.
    the cells launched in one message, never over files another agent is editing. The brief is the question, the files
    and a ready grep. A question about a syntax pattern (every call, every decorator) is a parse of the syntax tree,
    never a regex.
-2. Check each answer against the tree before using it. Two scouts that disagree are re-asked with the other's claim.
-   Merge duplicates and hand the owner only the checked claims and how many were false.
-3. Write the settled facts into the brief or the spec.
+2. Check each answer against the tree before using it; two scouts that disagree are re-asked with the other's claim.
+   Hand the owner only the checked claims and how many were false.
 
 ## Bug fix: a failing test first
 
-1. A bug claim is probed before any fix (`harness:evidence`).
-2. Write a test that fails for the reported cause, and run it.
-3. Fix the code with the test unchanged.
-4. The test stays; the gates run at the checkpoint.
+A bug claim is probed before any fix (`harness:evidence`). Write a test that fails for the reported cause, fix the code
+with the test unchanged, and keep the test; the gates run at the checkpoint.
 
 ## Spec-first feature
 
-1. The spec (`harness:spec`): goal, non-goals, decisions, files, judges.
-2. A cold read of the spec (`harness:spec`); settle the differences.
-3. Build all units, run the product, the gates once, then one reviewer reads against the spec.
+The spec and its cold read (`harness:spec`), then build all units, run the product, the gates once, and one reviewer
+reads against the spec.
 
 ## Visual or interactive build
 
@@ -65,26 +61,24 @@ A game, page, dashboard or UI: offer mocks and choose the look before any build:
 
 Use when the way is unknown.
 
-1. Build it in `/tmp/harness/<project>/`, loosely.
-2. Prove it works with a judge (`harness:testing`).
-3. Freeze the judge as a test in the project, and record the judge file's sha256 (`sha256sum <file>`) in the report
+1. Build it in `/tmp/harness/<project>/`, loosely, and prove it with a judge (`harness:testing`).
+2. Freeze the judge as a test in the project, and record the judge file's sha256 (`sha256sum <file>`) in the report
    at the freeze.
-4. Clean the code into place with the judge unchanged. At the end of clean-up compare the file's sha256 with the
+3. Clean the code into place with the judge unchanged. At the end of clean-up compare the file's sha256 with the
    recorded one; a difference is a breach: no commit happens between freeze and clean-up, so git cannot show a change.
-5. A reviewer confirms behaviour did not change: same judge, same output on the same inputs.
+4. A reviewer confirms behaviour did not change: same judge, same output on the same inputs.
 
 ## Parallel build
 
 Use when units are independent.
 
-1. Contract: one file naming each unit, its files, the names shared between units, the judges.
-2. A cold read of the contract (`harness:spec`).
-3. Disjoint files: no path appears in two units. A change needed in another unit's file is reported, not made.
-4. Split by work, not by topic: many fixes in one file, a rewrite and a measurement are three units. Start each unit as
+1. Contract: one file naming each unit, its files, the names shared between units, the judges; a cold read of it (`harness:spec`).
+2. Disjoint files: no path appears in two units. A change needed in another unit's file is reported, not made.
+3. Split by work, not by topic: many fixes in one file, a rewrite and a measurement are three units. Start each unit as
    soon as what it needs exists, the slowest first and on its own files, and check finished units while others build.
-5. Accept each unit on its diff and report; the judges run at the checkpoint.
-6. Integrate: one worker wires the units together and owns the shared files.
-7. Run the product and the full check, then one reviewer reads the whole diff.
+4. Accept each unit on its diff and report; the judges run at the checkpoint.
+5. Integrate: one worker wires the units together and owns the shared files.
+6. Run the product and the full check, then one reviewer reads the whole diff.
 
 ## Relay
 

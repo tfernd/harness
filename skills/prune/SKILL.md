@@ -8,6 +8,7 @@ description: Cuts agent-facing text to what earns its context. Load when the own
 Text in front of an agent costs on every turn. A rule a check can hold is a check, not prose. The owner starts this; it changes nothing until the owner says yes, and agents delete nothing: deletes go to the owner as exact commands with the reason.
 
 Open `references/ablation.md` only when the owner picks text to test by ablation (step 5).
+Test each claim against `references/unhobbling.md` (step 2): rules a stronger model follows unprompted are cut.
 
 ## Steps
 
