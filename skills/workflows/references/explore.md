@@ -5,23 +5,11 @@ Designer-side rules for a variant: `harness:design`. Games: `games.md`.
 
 ## The loop
 
-1. **Offer.** A request for something visual or interactive gets "want a few mocks first?" before any build. Skip only
-   for a small change to an existing look.
-2. **Diverge.** Several designers in parallel, one variant each, differing along a named axis (layout, density,
-   metaphor, flow); one first when the shape is new.
-3. **Label.** Variants carry a letter or number, so the owner picks in one message. Send screenshots and links.
-4. **Pick, merge, repeat.** "B with C's table" is one designer merging. Iterate until the owner says "this one".
-5. **Freeze.** The chosen mock plus a `SPEC.md` that holds the owner's exact words on every disputed rule. Add nothing
-   the owner did not ask for: a dark mode no one asked for is scope creep. Re-read `SPEC.md` after every context
-   summary (requirements drift across summaries).
-6. **Build logic first,** with a headless check (for a game: the rules, solvability, the generator), and one checked
-   milestone before any fan-out.
-7. **Build the view** from the chosen mock, reusing its code, on the surface the owner will look at (a desktop app, a
-   terminal, a browser): ask which before the brief, and probe that surface's richest element first, so the build does
-   not fall back to a poorer one. Check it by screenshot at phone and desktop width
-   against the mock, and by opening the page; tests alone do not show a look
-   (https://code.claude.com/docs/en/best-practices: "A browser screenshot next to the mockup").
-8. **One reviewer at the end** (`harness:review`).
+- A request for something visual or interactive gets "want a few mocks first?" before any build; skip only for a small change to an existing look.
+- Several designers in parallel make one variant each, differing along a named axis (layout, density, metaphor, flow); one first when the shape is new. Variants carry a letter or number, so the owner picks in one message; send screenshots and links. "B with C's table" is one designer merging. Iterate until the owner says "this one".
+- Freeze the chosen mock plus a `SPEC.md` that holds the owner's exact words on every disputed rule. Add nothing the owner did not ask for: a dark mode no one asked for is scope creep. Re-read `SPEC.md` after every context summary (requirements drift across summaries).
+- Build the logic first, with a headless check (for a game: the rules, solvability, the generator) and one checked milestone before any fan-out. Then build the view from the chosen mock, reusing its code, on the surface the owner will look at (a desktop app, a terminal, a browser): ask which before the brief, and probe that surface's richest element first, so the build does not fall back to a poorer one. Check it by screenshot at phone and desktop width against the mock, and by opening the page; tests alone do not show a look (https://code.claude.com/docs/en/best-practices: "A browser screenshot next to the mockup").
+- One reviewer at the end (`harness:review`).
 
 ## Briefing a page or a mock
 

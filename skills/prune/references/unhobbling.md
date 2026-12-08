@@ -15,4 +15,4 @@ Ask of each claim. A yes means cut it, unless the exception holds.
 | Hidden limit | Does it set a time, token or count cap with no reason given? | the cap is a fact of the platform, with its number and why |
 | Booster | "Always", "never fail to", "carefully", "critical", capitals? | a hook enforces it; then state the rule once, plainly |
 
-Keep: a narrow rule that enforces a boundary (a guard rule, a commit form), a fact the agent cannot know (a shell quirk, a platform timeout, where state lives), and the why of each.
+Keep: a numbered list of rules or required sections (a form, not a procedure), a narrow rule that enforces a boundary (a guard rule, a commit form), a fact the agent cannot know (a shell quirk, a platform timeout, where state lives), and the why of each.

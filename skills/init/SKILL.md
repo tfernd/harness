@@ -8,13 +8,12 @@ description: Sets a project up for the harness plugin by writing its AGENTS.md. 
 Every harness rule runs with no setup, and the plugin reads no file inside a project. The plugin cannot ship a project's `AGENTS.md`, so this skill writes it from `${CLAUDE_PLUGIN_ROOT}/templates/AGENTS.md`.
 The main session asks (Detect) and writes the proposal; the owner approves it; a `harness:worker` installs it.
 
-## Steps
+## What to do
 
-1. **Detect.** Check which targets exist (`AGENTS.md`, `CLAUDE.md`), then read the project root for the languages, the test folder and the check commands. Ask only what the files do not settle.
-2. **Propose.** Write the file first to `/tmp/harness/<project>/init/AGENTS.md`. Replace every placeholder in angle brackets with a project fact;
-   leave none. `TOPIC` is the one placeholder you leave unchanged: it names a folder the agents choose.
-3. **Diff and install.** Diff against the existing file; overwrite only on the owner's word (keep, replace or merge). On the owner's yes, brief a `harness:worker` to install the proposal.
-   For a Python project whose formatter config turns the lint hook's `split` rule off (`[tool.black]`, or a ruff config other than `line-length = 320` with `skip-magic-trailing-comma = true`), also offer the 320 lines of the starter config in `harness:code-python` as a diff; the owner accepts or declines.
+Check which targets exist (`AGENTS.md`, `CLAUDE.md`) and read the project root for the languages, the test folder and the check commands; ask only what the files do not settle. Write the proposal first to `/tmp/harness/<project>/init/AGENTS.md`, with every placeholder in angle brackets replaced by a project fact; `TOPIC` is the one placeholder left unchanged, since it names a folder the agents choose.
+
+Diff against the existing file and overwrite only on the owner's word (keep, replace or merge). On the owner's yes, brief a `harness:worker` to install the proposal.
+For a Python project whose formatter config turns the lint hook's `split` rule off (`[tool.black]`, or a ruff config other than `line-length = 320` with `skip-magic-trailing-comma = true`), also offer the 320 lines of the starter config in `harness:code-python` as a diff; the owner accepts or declines.
 
 ## What the plugin keeps outside the project
 

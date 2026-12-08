@@ -2,26 +2,20 @@
 
 Use when a number can say whether a change helped (speed, score, size, pass rate) and the way up is trial and error.
 
-## Before the first change
+## Setup
 
-1. Freeze the benchmark: the command, its inputs and its seed. Nothing in it changes during the loop; a change to it
-   ends the loop and starts a new one with a new baseline.
-2. Run it on the untouched tree and record the baseline. Run it twice; the gap is the noise, and a gain smaller than the
-   noise is not a gain.
-3. Write the stop predicate (below) and the decision log in `/tmp/harness/<project>/`.
+Freeze the benchmark (command, inputs, seed): nothing in it changes during the loop, and a change to it ends the loop
+and starts a new one with a new baseline. Record the baseline on the untouched tree from two runs; the gap is the
+noise, and a gain smaller than the noise is not a gain. Write the stop predicate (below) and the decision log in
+`/tmp/harness/<project>/` before the first change.
 
 ## The loop
 
-One change, one measurement, keep or revert.
-
-1. Make one change.
-2. Run the frozen benchmark and the project's gates.
-3. Better than the best kept result by more than the noise, and the gates pass: keep it (commit it when the owner has
-   allowed commits). Otherwise revert it.
-4. Revert through the VCS, never by hand, so the tree is exactly the last kept state: commit each kept change
-   (`harness:git`) so a revert is of a commit. A revert that discards uncommitted work is run by the owner; the
-   guard refuses it.
-5. Write the log row, then check the stop predicate.
+One change, one measurement, then keep or revert. Keep a change only when it beats the best kept result by more than
+the noise and the project's gates pass (commit it when the owner has allowed commits); otherwise revert it. Revert
+through the VCS, never by hand, so the tree is exactly the last kept state: commit each kept change (`harness:git`) so
+a revert is of a commit. A revert that discards uncommitted work is run by the owner; the guard refuses it. Write the
+log row right after each measurement, then check the stop predicate.
 
 ## The stop predicate
 

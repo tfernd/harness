@@ -14,17 +14,14 @@ Pick the tier, then the shape. This skill holds the steps only. Who does what, t
 |---|---|---|
 | Small | one file, no public contract | one worker; the gates at the checkpoint |
 | Medium | one unit across several files, no public contract | read-back, one worker, run the product, the gates once, one reviewer when a spec or brief gives it a criterion to read against (else the main session's own final check) |
-| Large | several units, or any public contract | the numbered steps below |
+| Large | several units, or any public contract | the list below |
 
 Large:
 
-1. Read-back for the round.
-2. A spec, written by a worker from the main session's decisions, then a cold read of it (`harness:spec`).
-3. One worker scripts everything mechanical.
-4. The shared plumbing and each serial step, one worker each; then the independent units (Parallel build below).
-5. Build all units, then run the product: a smoke test first, then the gates once (the checkpoint, `harness:orchestrator`).
-6. One reviewer reads the whole diff at the end (`harness:review`), and in a long job each accepted group of units too; workers apply the fixes.
-7. The full test, in the background when it is long.
+- Read-back for the round, then a spec written by a worker from the main session's decisions and read cold (`harness:spec`).
+- One worker scripts everything mechanical; the shared plumbing and each serial step get one worker each, then the independent units (Parallel build below).
+- The product runs (a smoke test first) before the gates, which run once at the checkpoint (`harness:orchestrator`); the full test goes in the background when it is long.
+- One reviewer reads the whole diff at the end (`harness:review`), and in a long job each accepted group of units too; workers apply the fixes.
 
 The gates are the project's checks, named in its `AGENTS.md`. They run at the checkpoint, not per unit. The product runs
 before any review, and polish waits until it runs. Hillclimb and the bug fix keep their per-change judge.
@@ -34,14 +31,13 @@ before any review, and polish waits until it runs. Hillclimb and the bug fix kee
 Use when the job rests on facts nobody has checked. A fact one `rg` or one read settles is read by the main session,
 without a scout.
 
-1. One `scout` per question, all in one message. Each answers one narrow question with `path:line` evidence
-   (`harness:evidence`). Cut the fan-out along an area, or along a kind of problem across a wider area (redefined
-   helpers, false comments, dead code, docs against code). A cell (`harness:review`) is one scout's slice; a **wave** is
-   the cells launched in one message, never over files another agent is editing. The brief is the question, the files
-   and a ready grep. A question about a syntax pattern (every call, every decorator) is a parse of the syntax tree,
-   never a regex.
-2. Check each answer against the tree before using it; two scouts that disagree are re-asked with the other's claim.
-   Hand the owner only the checked claims and how many were false.
+One `scout` per question, all in one message, each answering one narrow question with `path:line` evidence
+(`harness:evidence`). Cut the fan-out along an area, or along a kind of problem across a wider area (redefined
+helpers, false comments, dead code, docs against code). A cell (`harness:review`) is one scout's slice; a **wave** is
+the cells launched in one message, never over files another agent is editing. The brief is the question, the files
+and a ready grep. A question about a syntax pattern (every call, every decorator) is a parse of the syntax tree,
+never a regex. Check each answer against the tree before using it; two scouts that disagree are re-asked with the
+other's claim. Hand the owner only the checked claims and how many were false.
 
 ## Bug fix: a failing test first
 
@@ -61,24 +57,21 @@ A game, page, dashboard or UI: offer mocks and choose the look before any build:
 
 Use when the way is unknown.
 
-1. Build it in `/tmp/harness/<project>/`, loosely, and prove it with a judge (`harness:testing`).
-2. Freeze the judge as a test in the project, and record the judge file's sha256 (`sha256sum <file>`) in the report
-   at the freeze.
-3. Clean the code into place with the judge unchanged. At the end of clean-up compare the file's sha256 with the
-   recorded one; a difference is a breach: no commit happens between freeze and clean-up, so git cannot show a change.
-4. A reviewer confirms behaviour did not change: same judge, same output on the same inputs.
+Build it loosely in `/tmp/harness/<project>/` and prove it with a judge (`harness:testing`). Freeze the judge as a
+test in the project and record its sha256 (`sha256sum <file>`) in the report. Clean the code into place with the judge
+unchanged; no commit happens between freeze and clean-up, so git cannot show a change, and a sha256 that differs at the
+end is a breach. A reviewer confirms behaviour did not change: same judge, same output on the same inputs.
 
 ## Parallel build
 
 Use when units are independent.
 
-1. Contract: one file naming each unit, its files, the names shared between units, the judges; a cold read of it (`harness:spec`).
-2. Disjoint files: no path appears in two units. A change needed in another unit's file is reported, not made.
-3. Split by work, not by topic: many fixes in one file, a rewrite and a measurement are three units. Start each unit as
-   soon as what it needs exists, the slowest first and on its own files, and check finished units while others build.
-4. Accept each unit on its diff and report; the judges run at the checkpoint.
-5. Integrate: one worker wires the units together and owns the shared files.
-6. Run the product and the full check, then one reviewer reads the whole diff.
+A contract file names each unit, its files, the names shared between units and the judges, and is read cold
+(`harness:spec`). No path appears in two units; a change needed in another unit's file is reported, not made. Split by
+work, not by topic (many fixes in one file, a rewrite and a measurement are three units), and start each unit as soon
+as what it needs exists, the slowest first, checking finished units while others build. Each unit is accepted on its
+diff and report, with the judges at the checkpoint. One worker integrates and owns the shared files; then the product
+and the full check run and one reviewer reads the whole diff.
 
 ## Relay
 

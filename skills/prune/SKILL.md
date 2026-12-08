@@ -7,13 +7,13 @@ description: Cuts agent-facing text to what earns its context. Load when the own
 
 Text in front of an agent costs on every turn. A rule a check can hold is a check, not prose. The owner starts this; it changes nothing until the owner says yes, and agents delete nothing: deletes go to the owner as exact commands with the reason.
 
-Open `references/ablation.md` only when the owner picks text to test by ablation (step 5).
-Test each claim against `references/unhobbling.md` (step 2): rules a stronger model follows unprompted are cut.
+Open `references/ablation.md` only when the owner picks text to test by ablation (ablation).
+Test each claim against `references/unhobbling.md` (Sort each claim): rules a stronger model follows unprompted are cut.
 
-## Steps
+## What to do
 
-1. **Inventory.** List every agent-facing text file with its byte size and how it reaches an agent: always injected, loaded on a trigger (a skill description, a hook), or read on demand. Sort by bytes within each way. `harness:authoring` ("What loads when") says what each channel carries.
-2. **Sort each claim.** A scout fan-out does it, one scout per file set (`harness:workflows`, `harness:evidence`). Each claim lands in one class:
+**Inventory.** List every agent-facing text file with its byte size and how it reaches an agent: always injected, loaded on a trigger (a skill description, a hook), or read on demand. Sort by bytes within each way. `harness:authoring` ("What loads when") says what each channel carries.
+**Sort each claim.** A scout fan-out does it, one scout per file set (`harness:workflows`, `harness:evidence`). Each claim lands in one class:
 
 | Class | Test | Action |
 |---|---|---|
@@ -22,10 +22,10 @@ Test each claim against `references/unhobbling.md` (step 2): rules a stronger mo
 | Judgment | No check can hold it | Keep, in fewer words |
 
    A scout returns, per claim: the file and line, its class, and the evidence (READ with the line's text). A claim it cannot place stays judgment.
-3. **Read counts.** Take which skills, references and docs agents loaded or read in the project's recent transcripts from the read counts of `harness:introspect`. Text never read is a deletion candidate; text always injected has no count, so only step 2 judges it.
-4. **Enforce, then delete.** Workers write the checks first, one unit per rule family (`harness:orchestrator` for the brief, `harness:testing` for a check that can fail). Only after the check's own test cases show it refusing a violating input, and it passes on the tree, does its prose go. Then propose the deletes and shortenings to the owner as exact commands or diffs.
-5. **Ablation,** only on text the owner picks, and only after the owner says yes to its cost (runs, time, tokens). Procedure: `references/ablation.md`.
-6. **Report.** One picture first (`harness:visuals`), then a scorecard: bytes before and after per way of reaching an agent, claims per class, never-read files, ablation results. Each failure that recurs becomes a check, never new prose.
+**Read counts.** Take which skills, references and docs agents loaded or read in the project's recent transcripts from the read counts of `harness:introspect`. Text never read is a deletion candidate; text always injected has no count, so only the claim sort judges it.
+**Enforce, then delete.** Workers write the checks first, one unit per rule family (`harness:orchestrator` for the brief, `harness:testing` for a check that can fail). Only after the check's own test cases show it refusing a violating input, and it passes on the tree, does its prose go. Then propose the deletes and shortenings to the owner as exact commands or diffs.
+**Ablation,** only on text the owner picks, and only after the owner says yes to its cost (runs, time, tokens). Procedure: `references/ablation.md`.
+**Report.** One picture first (`harness:visuals`), then a scorecard: bytes before and after per way of reaching an agent, claims per class, never-read files, ablation results. Each failure that recurs becomes a check, never new prose.
 
 ## Limits
 

@@ -5,26 +5,26 @@ description: The doctor that shows where agents lose time and fixes it. Load whe
 
 # Introspect, the doctor
 
-Nothing runs by itself: the owner starts it. Diagnose reads and changes nothing; Act runs only on the owner's yes. "The evidence does not show it" is a valid result of any check. Open `references/doctor.md` for the project read (step 2) and for trying a wording.
+Nothing runs by itself: the owner starts it. Diagnose reads and changes nothing; Act runs only on the owner's yes. "The evidence does not show it" is a valid result of any check. Open `references/doctor.md` for the project read (the project read) and for trying a wording.
 
 Show the result as one picture first (`harness:visuals`), then the sorted list.
 
 ## Diagnose
 
-1. Measure. Run the script from the installed plugin. This skill's base directory is `<plugin>/skills/introspect`, so the launcher is two folders up:
+Measure: run the script from the installed plugin. This skill's base directory is `<plugin>/skills/introspect`, so the launcher is two folders up:
    `<base directory>/../../bin/harness-introspect [--days N | --since DATE] [--until DATE] [--compare DATE] [--project-dir <folder>]` (default 7 days; `--compare` puts the sub-agent numbers before and after a date side by side). It reads the
    project from the current folder, so run it in the project folder, or pass `--project-dir`. It reads
    `~/.claude/projects/<slug>/` (main and `subagents/`), `~/.local/state/harness/<project>/reports/` and, when present,
    `~/.local/state/harness/<project>/refusals.jsonl` (the guard's own log, local only). A refusal group is a rule id (`(rule: <id>)` in the message); an old-format refusal has no id and shows a
    plain search pattern for `rg` instead. The output holds the project's paths, commands, file and module names: it is
    for the owner only and is never pasted into an issue (Act, Privacy).
-2. Read the project (`references/doctor.md`), then for the top items (most refusals, most send-backs, any friction line), read the plugin's own code in the same
+Read the project (`references/doctor.md`), then for the top items (most refusals, most send-backs, any friction line), read the plugin's own code in the same
    install folder: the rule's message in `hooks/guard.py`, `hooks/commit_gate.py`, `hooks/report_gate.py`, `hooks/turn.py`
    (`rg -n 'rule: <id>' <plugin>/hooks`, or the search pattern for an old-format refusal), and the skill that states the
    rule. Read the version the session loaded when it differs from the installed one: the folder is
    `~/.claude/plugins/cache/harness/harness/<sha>/`, and the script's plugin version section names the loaded sha. A
    refusal that the newer installed version already fixed is "already fixed: restart Claude Code", not a new bug.
-3. Judge. Sort each item into one class, with its quoted evidence marked READ, DERIVED or PROBED (`harness:evidence`):
+Judge: sort each item into one class, with its quoted evidence marked READ, DERIVED or PROBED (`harness:evidence`):
 
 | Class | It is when |
 |---|---|
@@ -57,25 +57,15 @@ made-up minimal example. Never a path, a command, a name, a host, a project or a
 
 Check every draft before the owner sees it:
 
-1. Search it for the project's folder name, its absolute path, the home folder name, and the names of its code modules
-   and its plan or config files.
-2. Run `grep -n -i -F -f "${HARNESS_PRIVATE_WORDS:-$HOME/.config/harness/private-words}" <draft>` when that file exists.
-3. When neither `$HARNESS_PRIVATE_WORDS` nor `~/.config/harness/private-words` exists, say so and ask the owner to read
-   the draft with private words in mind; do not call it checked.
+Search it for the project's folder name, its absolute path, the home folder name, and the names of its code modules and its plan or config files. When `$HARNESS_PRIVATE_WORDS` or `~/.config/harness/private-words` exists, also run `grep -n -i -F -f "${HARNESS_PRIVATE_WORDS:-$HOME/.config/harness/private-words}" <draft>`; when neither exists, say so and ask the owner to read the draft with private words in mind, and do not call it checked.
 
 ### Report
 
-1. Draft the issue into `/tmp/harness/<project>/` (title, the generic rule, a made-up minimal reproduction, what
-   the rule should do instead). Run the privacy check.
-2. Show the draft to the owner. Post it only on the owner's yes: `gh issue create --repo tfernd/harness --title <title> --body-file <draft>`.
+Draft the issue into `/tmp/harness/<project>/` (title, the generic rule, a made-up minimal reproduction, what the rule should do instead), run the privacy check, and show it to the owner. Post it only on the owner's yes: `gh issue create --repo tfernd/harness --title <title> --body-file <draft>`.
 
 ### Fix
 
-1. Confirm a push right: `gh repo view tfernd/harness --json viewerPermission`. With none, stop at the report.
-2. Clone into a new folder: `gh repo clone tfernd/harness /tmp/harness/<project>/introspect-<topic>/harness`.
-3. Brief a `harness:worker` there with the generic rule, the made-up example and the judge `make check`; the
-   Privacy rule binds the brief, the diff and every case.
-4. Run `make check` in the clone and read the diff against the Privacy rule. Push the branch only on the owner's yes, given after the owner has read that diff; open the pull request (`harness:git`) only on a yes too.
+Confirm a push right first (`gh repo view tfernd/harness --json viewerPermission`); with none, stop at the report. Work in a clone in a new folder (`gh repo clone tfernd/harness /tmp/harness/<project>/introspect-<topic>/harness`) and brief a `harness:worker` there with the generic rule, the made-up example and the judge `make check`; the Privacy rule binds the brief, the diff and every case. Run `make check` in the clone and read the diff against the Privacy rule. Push the branch only on the owner's yes, given after the owner has read that diff; open the pull request (`harness:git`) only on a yes too.
 
 ## What no tool checks
 

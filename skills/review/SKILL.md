@@ -92,11 +92,11 @@ pull request. Scope, run, read order and checklist: `references/branch.md`.
 
 For the worker or author fixing its own failing test or gate; a reviewer only reports.
 
-1. **Reproduce** with the smallest case only when the run's output does not show the cause; one you cannot reproduce is reported.
-2. **Read every failure of the run**, group them by cause and find each cause before changing code.
-3. **Fix it in the unit that made it,** not where it shows. Never loosen a test, bound or tolerance, never guard
-   downstream of the bug. A failure in a file your brief does not name is reported, not fixed.
-4. Fix every cause, then rerun the whole batch once. A failed call is split, never retried unchanged.
+Reproduce with the smallest case only when the run's output does not show the cause (one you cannot reproduce is
+reported). Read every failure of the run, group them by cause and find each cause before changing code. Fix it in the
+unit that made it, not where it shows: never loosen a test, bound or tolerance, never guard downstream of the bug. A
+failure in a file your brief does not name is reported, not fixed. Fix every cause, then rerun the whole batch once; a
+failed call is split, never retried unchanged.
 
 A worker's second run of the judge is its last unless a new fact changes the fix: if it is still red the worker reports `partial` with what fails, the cause and what it tried. Two failed fixes
 on one hypothesis end the work too (`references/debug.md`).

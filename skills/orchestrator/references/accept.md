@@ -2,18 +2,16 @@
 
 ## Accepting a unit
 
-1. Read the diff of the files the brief names, new files included, and the report's Not proven and Problems. When a
-   worker wrote the unit, a change in a file the brief does not name is sent back.
-2. Send back a unit that a fresh reader would find harder: names say what a thing is, docs are true of the code under them.
-3. Run no gate per unit: the gates wait for the checkpoint (`harness:orchestrator`, "Checkpoints and long sessions").
-   Rerun a worker's Judge only when its report is the sole evidence of a claim. After a review, rerun each finding's
-   command, drop a finding whose output does not show its stated cause, and brief workers for the rest. A gate that
-   could not run is accepted only as "not run" and listed.
-   A PROBED claim with its command and exit code is not rerun by itself: the checkpoint run covers it. Only DERIVED
-   claims and Not proven items are checked.
-   Each Feedback item is applied by whoever owns the file, or dropped, and the `## Agents` line says which.
-4. Keep the plan current.
-5. The commit proposal waits for the checkpoint (`harness:orchestrator`, "Checkpoints and long sessions").
+Read the diff of the files the brief names, new files included, and the report's Not proven and Problems. A change in a
+file the brief does not name is sent back, and so is a unit a fresh reader would find harder (names say what a thing is,
+docs are true of the code under them).
+
+Run no gate per unit: the gates wait for the checkpoint (`harness:orchestrator`, "Checkpoints and long sessions"), and
+so does the commit proposal. Rerun a worker's Judge only when its report is the sole evidence of a claim. After a
+review, rerun each finding's command, drop a finding whose output does not show its stated cause, and brief workers for
+the rest. A gate that could not run is accepted only as "not run" and listed. A PROBED claim with its command and exit
+code is not rerun by itself: the checkpoint run covers it. Only DERIVED claims and Not proven items are checked.
+Each Feedback item is applied by whoever owns the file, or dropped, and the `## Agents` line says which. Keep the plan current.
 
 ## The closing status
 

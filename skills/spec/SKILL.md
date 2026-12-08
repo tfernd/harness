@@ -11,16 +11,16 @@ The orchestrator decides what goes in and briefs a worker to write the file. Tie
 
 ## Sections, in this order
 
-1. **Goal:** one sentence with the why. A reader who stops here knows what is being built.
-2. **Non-goals:** what a reasonable worker might add and must not. Each is a thing someone could be tempted to do.
-3. **Decisions:** one line per choice, already made: names, signatures, formats, file locations, defaults, error
+- **Goal:** one sentence with the why. A reader who stops here knows what is being built.
+- **Non-goals:** what a reasonable worker might add and must not. Each is a thing someone could be tempted to do.
+- **Decisions:** one line per choice, already made: names, signatures, formats, file locations, defaults, error
    behaviour. Every "or", "maybe", "TBD", "probably" and "should" is settled here or moved to Open questions.
-4. **Files:** one list per unit: the files it may create or change, as paths or globs. Lists are disjoint. A file two
+- **Files:** one list per unit: the files it may create or change, as paths or globs. Lists are disjoint. A file two
    units need is assigned to one of them, and the other gets the change under Open.
-5. **Judges:** per unit, the commands that decide done, with the expected result; for an "unchanged" result, the value measured before the change.
+- **Judges:** per unit, the commands that decide done, with the expected result; for an "unchanged" result, the value measured before the change.
    Every decision that can break has a judge (`harness:testing`).
-6. **Contract:** only for a public interface: its exact shape, so two units written apart still fit.
-7. **Open questions:** only what the owner must answer. Work that depends on one does not start.
+- **Contract:** only for a public interface: its exact shape, so two units written apart still fit.
+- **Open questions:** only what the owner must answer. Work that depends on one does not start.
 
 ## Rules
 
