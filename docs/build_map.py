@@ -295,7 +295,7 @@ HOOK_JOBS = {
     "context.py": "Starts every session and agent with the tool habits.",
     "skill_gate.py": "Hands an agent the rules for a kind of file before its first edit of one, and the commit rules before a commit.",
     "turn.py": "Holds the main session's turn until it ends with a closing status.",
-    "lint.py": "Notes a new comment, docstring, split statement or missing annotation in a Python file after an edit.",
+    "lint.py": "Notes a new split statement or missing annotation in a Python file after an edit, and a comment or docstring when the owner turns those rules on.",
 }
 LEVELS = (
     Level("stopped", "Stops the call", "never runs", "The call never runs; the agent is told which rule fired and what to do instead.", "stop the call"),
@@ -340,7 +340,7 @@ RULES = (
     Rule("A turn that ran agents names each one with its verdict", "reminder", "turn.py"),
     Rule("The rules for a kind of file arrive before its first edit", "reminder", "skill_gate.py"),
     Rule("The main session gets a note of what each agent is doing", "reminder", "progress.py"),
-    Rule("A new Python comment, docstring, split statement or missing annotation gets a note", "reminder", "lint.py"),
+    Rule("A new Python split statement or missing annotation gets a note (comments and docstrings when turned on)", "reminder", "lint.py"),
     Rule("A shell write outside the scratch folder gets a note", "reminder", "guard.py"),
     Rule("The tool habits go in front of every session and agent", "advice", "context.py"),
 )

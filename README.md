@@ -15,8 +15,8 @@ how the parts fit, what it stops and what it does not.
 - **Stop wasted turns** (in every project). Every agent starts knowing how to make cheap tool calls. Under zsh, a glob that matches nothing is refused and an unquoted pattern (`--include=*.py`) is quoted for the tool, with a note.
 - **Make agent work checkable.** A sub-agent cannot end with "done": its report has fixed sections, checked by a hook,
   and says what its diff does not show. The main session reads the diff and reruns the judge.
-- **Keep the cost down.** The main session orchestrates: it edits no product file, hands every change to a
-  `harness:worker`, and runs agents in parallel where that pays.
+- **Keep the cost down.** The main session edits itself when it has the context, and hands a unit to a
+  `harness:worker` only when delegation pays: parallel units, a fresh or large context, wide reading, an independent review.
 
 ## How you use it
 
@@ -31,8 +31,8 @@ The band (`harness-band`) is a separate Claude Code plugin: `claude plugin insta
 
 ```
 you ── ask ──> main session (follows the orchestrator skill)
-                 │  plans, briefs, checks, commits; edits no product file
-                 │  every change goes to a worker
+                 │  plans, edits, checks, commits
+                 │  delegates a unit when that pays
                  ▼
         agents: planner · sage · scout · researcher · worker · designer · reviewer
                  │  each ends with a REPORT
