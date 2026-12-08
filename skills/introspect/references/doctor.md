@@ -2,7 +2,7 @@
 
 ## Read the project (step 2)
 
-One scout or the main session reads `AGENTS.md`, the `.claude` rules, skills, agents and gates, and looks for:
+Read `AGENTS.md`, the `.claude` rules, skills, agents and gates, for:
 
 - rules that contradict each other or the plugin;
 - a limit with no source;
@@ -11,7 +11,7 @@ One scout or the main session reads `AGENTS.md`, the `.claude` rules, skills, ag
 - a shared lock that a short run waits on (the script's waiting section names the calls);
 - wording in briefs that praises, is timid or sets a budget.
 
-Mark each finding READ, DERIVED or PROBED (`harness:evidence`). Each ends as ours, the project's, the agent's, or no problem.
+Each finding ends as ours, the project's, the agent's, or no problem.
 
 ## Try a wording before it becomes a rule
 

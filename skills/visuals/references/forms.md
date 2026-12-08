@@ -1,10 +1,10 @@
 # Markdown forms
 
-All data in the examples is made up. Tables sit outside fences; drawings sit inside fences. Squares (🟥🟨🟩🟦⬜) are double width in a fence, so inside one they go last on a line.
+All data in the examples is made up. Tables sit outside fences; drawings sit inside fences.
 
 ## 1. Status table
 
-When: many items with a state. Rows sorted with the owner's first. 🟦 needs the owner, 🟥 blocked, 🟨 running, 🟩 done, ⬜ dropped or not started. The dots say how sure: all five = a run proved it, three = a check read it, one or two = judgement.
+🟦 needs the owner, 🟥 blocked, 🟨 running, 🟩 done, ⬜ dropped or not started. The dots say how sure: all five = a run proved it, three = a check read it, one or two = judgement.
 
 | | Item | Sure | Result |
 |---|---|---|---|
@@ -16,7 +16,7 @@ When: many items with a state. Rows sorted with the owner's first. 🟦 needs th
 
 ## 2. Size squares
 
-When: the count is the size, the colour is the judgement, the number sits beside it. State the unit of one square. Before and after: ⬜ marks what was saved.
+The colour is the judgement, the number sits beside it. State the unit of one square. Before and after: ⬜ marks what was saved.
 
 One square = 5 s of build time.
 
@@ -30,7 +30,7 @@ In one line of text: `🟥🟥🟥🟥 25.4k` (one square = 5k lines, red = too 
 
 ## 3. Solid bars
 
-When: shares or percentages. The number goes in inline code beside the bar.
+The number goes in inline code beside the bar.
 
 | part | share |
 |---|---|
@@ -40,7 +40,7 @@ When: shares or percentages. The number goes in inline code beside the bar.
 
 ## 4. Dot ratings
 
-When: how sure or a small score, five dots. Say what the count means once.
+Five dots; say what the count means once.
 
 | claim | sure |
 |---|---|
@@ -49,7 +49,7 @@ When: how sure or a small score, five dots. Say what the count means once.
 
 ## 5. Red/green ledger
 
-When: better and worse side by side. Green means "added", not "good", to a reader, so each line carries the word.
+Green means "added", not "good", to a reader, so each line carries the word.
 
 ```diff
 - worse   memory         +180 MB
@@ -60,7 +60,7 @@ When: better and worse side by side. Green means "added", not "good", to a reade
 
 ## 6. Spread
 
-When: several runs per case that vary. One row per case, `├───┤` from lowest to highest on a shared axis, ● for a single value. Scale: 1 column = 10 ms.
+One row per case, `├───┤` from lowest to highest on a shared axis, ● for a single value. Scale: 1 column = 10 ms.
 
 ```
               0        100       200       300
@@ -71,7 +71,7 @@ export             ●
 
 ## 7. Slider against a goal
 
-When: a value against a target. `●` the value, `┊` the goal, one scale for every row, stated in the header.
+`●` the value, `┊` the goal, one scale for every row, stated in the header.
 
 | run | 0 ┊ goal 30 ┊ 60 | value |
 |---|---|---|
@@ -81,7 +81,7 @@ When: a value against a target. `●` the value, `┊` the goal, one scale for e
 
 ## 8. Ribbon
 
-When: parts of one whole. One line of squares is the whole, coloured by part; a table is the legend. One square = 1 minute of a 10 minute run.
+One line of squares is the whole, coloured by part; a table is the legend. One square = 1 minute of a 10 minute run.
 
 🟦🟨🟨🟨🟥🟥🟥🟥🟪🟪
 
@@ -94,7 +94,7 @@ When: parts of one whole. One line of squares is the whole, coloured by part; a 
 
 ## 9. Metro line
 
-When: a job as a route. ● done, ◆ here, × blocked, ○ to come.
+● done, ◆ here, × blocked, ○ to come.
 
 ```
 ●━━━━━●━━━━━◆╌╌╌╌╌×╌╌╌╌╌○
@@ -103,7 +103,7 @@ spec  design port  load  ship
 
 ## 10. Domino
 
-When: cause to effect, each step moving a number. ○ before, ● after, dots for how sure the link is.
+○ before, ● after, dots for how sure the link is.
 
 ```
 cause    cache time-to-live set to 0
@@ -120,7 +120,7 @@ effect   checkout fails for 4 in 10 users
 
 ## 11. Thick path
 
-When: a short decision with one path taken, heavy against thin. More than one path that matters goes to a 2D picture.
+Heavy path against thin.
 
 ```
 CI green?

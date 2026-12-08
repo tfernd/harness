@@ -14,7 +14,6 @@ Use this only when the project defines none; a project's own tokens win. Name an
 | display | 36px | 1.15 | page title, one per page |
 | hero | 56px | 1.05 | only a landing view, with tight tracking |
 
-- Big text gets a tighter line height and slightly negative tracking; small text gets looser line height.
 - Two weights (regular 400, strong 600) carry most pages. One family; a second only for code (monospace).
 
 ## Spacing (4/8 px)
@@ -25,7 +24,6 @@ Steps: 4, 8, 12, 16, 24, 32, 48, 64. Inside a component use 4 to 16; between com
 ## Radii and borders
 
 - Two radii: small (6px) for controls and chips, large (12px) for cards and panels. A pill (999px) only for status chips.
-- A nested shape has a radius equal to the outer radius minus the gap between them.
 - A border is 1px in a low-contrast neutral. Separate by space or a surface step before adding a border; never box every item.
 
 ## Colour
@@ -43,16 +41,12 @@ Steps: 4, 8, 12, 16, 24, 32, 48, 64. Inside a component use 4 to 16; between com
 | text | #14171c | #eceff4 |
 | accent | #2f5bea | #7d9bff |
 
-- Check contrast per theme (`harness:design`). Muted text is for captions only; body text uses the strong step so
-  hierarchy comes from size and weight, not from grey.
-- A dark theme steps surfaces lighter as they rise; it does not use shadows for depth.
 
 ## A hue for each kind of thing
 
 - Give each kind of thing (for example a type of record, a person, a status) one hue, fixed everywhere it appears: same
   chip, dot, row marker and chart colour.
 - At most 5 hues beside the accent, spaced round the wheel, at equal lightness and chroma so none shouts.
-- Status uses the conventional hues (success green, warning amber, error red) with a text or icon beside them.
 - Show a hue as a small mark (dot, 3px edge, tinted chip), not a filled block.
 
 ## Shadow

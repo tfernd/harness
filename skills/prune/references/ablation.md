@@ -1,7 +1,5 @@
 # Ablation
 
-Tests whether a larger text set beats a smaller one on real work. Costly: it needs the owner's yes on runs, time and tokens, and applies only to the text the owner picks.
-
 ## Before the first run
 
 Write down, and keep fixed after:
@@ -20,8 +18,6 @@ Differ only in the text under test:
 | domain only | only the part naming the project's own facts |
 | minimal | the least that states the task |
 
-Everything else is identical: model, brief, tools, repository state, starting commit.
-
 ## Runs
 
 - Several fresh runs per condition, each isolated: its own worktree or copy, no shared scratch, no memory of another run (`harness:tool-habits` for the throwaway folder).
@@ -35,4 +31,4 @@ Everything else is identical: model, brief, tools, repository state, starting co
 
 ## Report
 
-Per condition: runs, rubric scores, probe results, what was opened. Then the prune rule's verdict. A failure that recurs across runs becomes a check, not prose.
+Per condition: runs, rubric scores, probe results, what was opened. Then the prune rule's verdict.

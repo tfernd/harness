@@ -1,39 +1,26 @@
 # Writing a skill
 
-A skill is read by an agent in the middle of a job. It must be short, general and checkable.
-
 ## Form
 
-- `skills/<name>/SKILL.md`, `name` equal to the folder. Frontmatter holds `name` and `description` only.
-- **Description:** what the skill gives, then when to load it ("Load
-  before ..."). The description is the only text an agent sees when deciding; a vague one means a skill never loads.
+- `skills/<name>/SKILL.md`. Frontmatter: `name`, `description` (checked by `tests/check_skills.py`).
+- **Description:** what the skill gives, then when to load it ("Load before ..."); it is all an agent sees when deciding.
 - **Body:** a title, short sections, tables for lookups, steps for procedures. The body is read whole each time the
   skill loads: detail that only some readers need goes in `references/<file>`, named from the body so a reader knows
   when to open it.
 - A `references/<file>` names only the skill's own folder.
-- Write for an agent with the skill and nothing else: no "as discussed", no history of how the rule came about.
 
 ## Content
 
 - **No project domain.** A skill is a general starter, never one repo's taste. Names of people, machines, private
   projects or domains do not belong in a public one; a project's own rules go in its `AGENTS.md`.
 - **One home per fact.** State a fact once; elsewhere point to it by its full skill name (for example `harness:testing`). Two copies drift apart.
-  Before writing, search the other skills for the fact; if it exists, point to it.
-- **Rules a checker can test,** in the imperative, each with its reason when the reason is not obvious.
 - **A "What no tool checks" section** closes a skill whose rules a tool only half checks: it names what the reader
   must judge by reading, so nobody trusts a green run for it.
-- **Write short.** Cut a sentence that restates the heading. A table beats three paragraphs of options.
 
 ## Keeping it true
 
-- **A rule that keeps failing becomes a hook.** If agents break the same rule twice with the skill loaded, text is the
-  wrong tool: propose a check (`hook.md`).
-  Then shorten the skill to the line the hook cannot enforce.
-- **A rule a check can hold is a check, not prose:** a lint, hook, type or test replaces the sentence (`harness:prune`).
+- **A rule that keeps failing becomes a check** (`hook.md`, `harness:prune`); shorten the skill to the line the check cannot enforce.
 - **Test a skill cold:** give a fresh agent only the skill and a task, and list what it had to guess. Each guess is a missing line.
-- When the base model changes, test the skill cold again, with it and without it. A rule the new model follows
-  unprompted is cut.
-- The project's skill check (a script that reads frontmatter and every pointer) runs before pushing.
 
 ## What no tool checks
 

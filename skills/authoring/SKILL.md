@@ -5,20 +5,15 @@ description: Writing the plugin's own parts. Load before adding, changing or rev
 
 # Authoring
 
-Open the file for the part you write; each is short and general.
-
 | Part | Open | Holds |
 |---|---|---|
 | A skill (`skills/<name>/SKILL.md`) | `references/skill.md` | frontmatter, the description, the body, one home per fact, no project domain |
 | A sub-agent (`agents/<name>.md`) | `references/agent.md` | frontmatter fields, least tools, model by role, the body, the table a new role joins |
 | A hook (`hooks/`) | `references/hook.md` | events, fail open, the time budget, soft against hard, what counts as built |
 
-A rule an agent keeps breaking with its skill loaded becomes a hook; shorten the skill to the line the hook cannot
-enforce. Code in a hook follows the language skill (`harness:code-python`).
+Code in a hook follows the language skill (`harness:code-python`).
 
 ## What loads when
-
-Text in front of an agent costs on every turn. Put a fact where its reader already looks, and nowhere else.
 
 | When | Reader | What arrives | From |
 |---|---|---|---|

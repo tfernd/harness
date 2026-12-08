@@ -1,7 +1,5 @@
 # Writing an agent
 
-An agent is a role: a fixed tool set, model and skill set, and a short standing order. The brief gives it the task.
-
 ## The file
 
 `agents/<name>.md`, frontmatter then a body.
@@ -19,25 +17,9 @@ goes in the plugin's hooks, which apply to every agent.
 
 ## The body
 
-Short, in the imperative, in three parts:
+Body: what it does, what it never does, what goes under Answer.
 
-1. **What it does:** one sentence, the one thing the role is for.
-2. **What it never does:** the limits that keep roles apart (a reader writes nothing; a worker stays inside its write
-   set; no git or gh command that writes).
-3. **What goes under Answer:** what its report carries that the main session cannot get from the diff or by rerunning
-   the judge (choices, probes with their commands, a failing judge with its exit code). The report form itself is
-   `harness:report`.
-
-Do not repeat what a preloaded skill says; point to it by its full skill name (for example `harness:report`).
-
-## A new role is added to the project's role table
-
-One role appears in several lists. Add it to each, in the same change, or a page will not know it:
-
-- the roles and models table of `harness:orchestrator`,
-- the project's page or docs that list agents.
-
-The exact files for this repo are in its `AGENTS.md`.
+A new role is added to several lists in the same change; this repo's are named in its `AGENTS.md`.
 
 ## What no tool checks
 

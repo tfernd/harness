@@ -41,14 +41,10 @@ Each form, with its worked example, is in `references/forms.md`; open it before 
 | Domino | Cause to effect, each step moving a number |
 | Thick path | A short decision with one path taken; more goes to 2D |
 
-Combine forms in one table where each column earns its place.
-
 ## Rules
 
-- A title in plain words that says the answer.
 - Colour never stands alone: a word or number sits beside it.
 - Numbers come only from this run; a judgement is labelled as judgement; the unproven is said.
-- Name cases by what they are, never by bare letters.
 - Not used: shade heatmaps, letter-box or decorative emoji, ▶/▷ option tables, fancy letter alphabets, braille, combining marks (they break copy, search or readers).
 - Squares are double width in a fence: put them last on a line, or outside the fence.
 
