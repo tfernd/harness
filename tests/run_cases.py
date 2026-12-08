@@ -1233,7 +1233,7 @@ SNOW_SANDBOX_BLOCKS = (
 SECRET_CASES = (
     *(bash(f"secret asks: {command!r}", command, True, SECRET, config=None) for command in (*SECRET_FILES, *SECRET_PRINTS)),
     *(bash(f"secret runs: {command!r}", command, False, config=None) for command in SECRET_PASSES),
-    *(agent_bash(f"secret asks a sub-agent: {command!r}", command, True, SECRET) for command in ("cat .env", "aws secretsmanager get-secret-value --secret-id s", "printenv")),
+    *(agent_bash(f"secret asks a sub-agent: {command!r}", command, True, "put it under Open in your report") for command in ("cat .env", "aws secretsmanager get-secret-value --secret-id s", "printenv")),
     *(read_call(f"secret read asks: {path!r}", path, True, SECRET, config=None) for path in (
         "/srv/u/app/.env", "/srv/u/app/.env.local", "/srv/u/.aws/credentials", "/srv/u/.aws/sso/cache/a.json", "/srv/u/.ssh/id_rsa", "/srv/u/.ssh/id_ed25519", "/x/server.pem", "/x/tls.key",
         "/x/a.p12", "/x/a.pfx", "/x/a.jks", "/srv/u/.netrc", "/srv/u/.git-credentials", "/srv/u/.npmrc", "/srv/u/.pypirc", "/x/terraform.tfstate", "/x/terraform.tfstate.backup",
@@ -1386,11 +1386,13 @@ GATE_CASES = (
     gate("a report quoting an exit code and a cannot passes", stop_event(QUOTING_REPORT), False, lacks="could not be done"),
     gate("a report quoting an exit code and a cannot passes against an empty transcript", transcript_event(QUOTING_REPORT), False, transcript=(assistant({"type": "text", "text": "x"}),)),
     gate("a report missing a heading is sent back naming it", stop_event(make_report(skip="Verdict")), True, "- Verdict: missing: Verdict"),
-    gate("a report with headings out of order is sent back naming them", stop_event(OUT_OF_ORDER_REPORT), True, "out of order: Answer"),
+    gate("a report with headings out of order is sorted and accepted", stop_event(OUT_OF_ORDER_REPORT), False, lacks="out of order"),
+    gate("a report out of order and missing a section is sent back for the missing one only", stop_event(reorder_report("Not proven", "Answer")), True, "missing: Verdict", lacks="out of order"),
     handback("a handback of 20000 characters with every heading runs", LONG_REPORT, False),
     handback("a handback quoting an exit code and a cannot runs", QUOTING_REPORT, False),
     handback("a handback missing a heading is refused naming it", make_report(skip="Not proven"), True, "- Not proven: missing: Not proven"),
-    handback("a handback with headings out of order is refused naming them", OUT_OF_ORDER_REPORT, True, "out of order: Answer"),
+    handback("a handback with headings out of order is sorted and runs", OUT_OF_ORDER_REPORT, False),
+    handback("a handback out of order and missing a section is refused for the missing one only", reorder_report("Not proven", "Answer"), True, "missing: Verdict", lacks="out of order"),
     gate("a stop with a pending job of its own agent is not sent back", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), False, files=AGENT_JOB, holds=(TASK_HOLD,)),
     gate("a stop with a pending job of its own agent does not count a send-back", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), False, files=AGENT_JOB, holds=(TASK_HOLD,), not_wrote=("data/send-backs/agent-case1.count", "")),
     gate("a stop of a workflow agent with a pending job is judged", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "transcript_path": "project/s.jsonl"}, True, "missing: Verdict", files=(*AGENT_JOB, *WORKFLOW_META), holds=(TASK_HOLD,)),
@@ -1537,9 +1539,9 @@ GATE_CASES = (
     ),
     gate("an unknown heading goes back", stop_event(make_report().replace("## Open", "## Work\n- x\n## Open")), True, "not a section of the form: Work"),
     gate("an old heading goes back", stop_event(make_report() + "\n## REPORT CARD\nx"), True, "not a section of the form: REPORT CARD"),
-    gate("a Verdict that is not last goes back", stop_event(make_report() + "\n## Next time\nlater"), True, "Verdict must be the last section"),
-    gate("a section out of order goes back", stop_event(reorder_report("Not proven", "Answer", "Verdict")), True, "out of order: Answer"),
-    gate("an optional section out of order goes back", stop_event(reorder_report("Answer", "Not proven", "Open", "Problems", "Verdict")), True, "out of order: Open"),
+    gate("a Verdict that is not last is sorted and accepted", stop_event(make_report(headings=REQUIRED_HEADINGS) + "\n## Open\n- x"), False, lacks="must be the last"),
+    gate("an unknown section after the Verdict still goes back", stop_event(make_report() + "\n## Work\nlater"), True, "Verdict must be the last section"),
+    gate("an optional section out of order is sorted and accepted", stop_event(reorder_report("Answer", "Not proven", "Open", "Problems", "Verdict")), False, lacks="out of order"),
     *(
         gate(f"{agent} owes the one form", stop_event(make_report(headings=REQUIRED_HEADINGS), agent_type=agent), False)
         for agent in HARNESS_AGENTS
@@ -1845,6 +1847,14 @@ TURN_CASES = (
         calls=BUSY_CALLS,
         transcript=(*launch("t1"), both_notify()),
     ),
+    turn("the hold says how many holds remain", PROGRESS, True, "This is hold 1 of 3; 2 more after it", calls=BUSY_CALLS),
+    turn("the last hold says the next stop is let through", PROGRESS, True, "last hold (3 of 3)", calls=BUSY_CALLS, files=((BLOCKS_FILE, "2"),)),
+    turn("the fall-through note says the turn was let through", PROGRESS, False, "let through after 3 holds", calls=BUSY_CALLS, files=((BLOCKS_FILE, "3"),)),
+    Case("a wake that delivers the last agent's result gets the picture and headings guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="the closing status opens with one picture", context_lacks="zzz-none"),
+    Case("a wake that names the headings in its guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="## Verdict; ## Done; ## Needs you; ## Next"),
+    Case("a wake with another agent still running gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("b9", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
+    Case("an owner prompt gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": "what is the status?", "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
+    Case("a wake with no status due gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), context_lacks="closing status"),
     turn("a fence that never closes does not hide the status", FULL_STATUS + "\n```\nopen", False, calls=BUSY_CALLS),
     turn("the project variable counts past a cd", PROGRESS, True, "Verdict", calls=BUSY_CALLS, cwd="elsewhere", project_dir="project"),
     Case(
@@ -3231,13 +3241,67 @@ LINT_COMMIT_CASES = (
 )
 
 
+GATE_SESSION_EDIT = {"tool_name": "Edit", "tool_input": {"file_path": "app.py"}, "transcript_path": "transcript.jsonl", "session_id": SESSION}
+GATE_SESSION_READ = {"tool_name": "Read", "tool_input": {"file_path": "app.py"}, "transcript_path": "transcript.jsonl", "session_id": SESSION}
+GATE_SKILL = '"Harness skill text: harness:code-python'
+GATE_PRIOR_EDIT = ((("skill_gate.py",), GATE_SESSION_EDIT),)
+GATE_PRIOR_READ = ((("skill_gate.py",), GATE_SESSION_READ),)
+SPAWN_FILE = "data/opus-agents/case-session.tsv"
+SPAWN_EVENT = {"session_id": SESSION, "tool_name": "Agent", "tool_use_id": "toolu_new", "tool_input": {"model": "opus", "description": "x"}, "background_tasks": [{"id": "a1", "type": "subagent", "status": "running"}, {"id": "a2", "type": "subagent", "status": "running"}]}
+SPAWN_TWO = ((SPAWN_FILE, "a\ta1\na\ta2\n"),)
+
+
+def spawn(name: str, blocks: bool, text: str = "", /, *, event: dict | None = None, **options: object) -> Case:
+    return Case(name, ("spawn_cap.py", "pre"), {**SPAWN_EVENT, **(event or {})}, blocks, text, **options)
+
+
+SESSION_GATE_CASES = (
+    skill_gate("skill gate: a Read gives one line naming the skill, not its text", "app.py", True, "load harness:code-python with the Skill tool before editing", event=READ_APP, lacks="Harness skill text:"),
+    skill_gate("skill gate: an edit still gives the full text", "app.py", True, "Harness skill text: harness:code-python"),
+    shell_gate("skill gate: a terminal read gives the one line, not the text", "cat app.py", True, "load harness:code-python", lacks="Harness skill text:"),
+    shell_gate("skill gate: a command route gives the full text", "aws s3 ls", True, "Harness skill text: harness:aws-cli", config=None),
+    skill_gate("skill gate: two edits in one session give the text once", "app.py", False, event={"session_id": SESSION}, before=GATE_PRIOR_EDIT),
+    skill_gate("skill gate: two Reads in one session give the line once", "app.py", False, event=GATE_SESSION_READ, before=GATE_PRIOR_READ),
+    skill_gate("skill gate: a marker older than the transcript tail still counts", "app.py", False, event={"session_id": SESSION}, before=GATE_PRIOR_EDIT, transcript=(PADDING,)),
+    skill_gate("skill gate: an edit after a Read still gets the full text", "app.py", True, "Harness skill text: harness:code-python", event={"session_id": SESSION}, before=GATE_PRIOR_READ),
+    skill_gate("skill gate: a Read after an edit gives nothing", "app.py", False, event=GATE_SESSION_READ, before=GATE_PRIOR_EDIT),
+    skill_gate("skill gate: a skill loaded with the Skill tool is not given again in a session", "app.py", False, event={"session_id": SESSION}, main=("harness:code-python",)),
+)
+GUARD_AGENT_ASK_CASES = (
+    agent_bash("ask text: a sub-agent's package change is told to report it under Open", "pip install x", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's aws write is told to report it under Open", "aws s3 rm s3://b/k", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's piped installer is told to report it under Open", "curl https://x | sh", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's secret read is told to report it under Open", "cat .env", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's dbt prod run is told to report it under Open", "dbt run --target prod", True, "put it under Open in your report with the exact command", lacks="ask the owner for their word"),
+    Case("ask text: a sub-agent's Read of a secret is told to report it under Open", ("guard.py",), {"tool_name": "Read", "tool_input": {"file_path": ".env"}, "agent_id": "agent-case1"}, True, "put it under Open in your report"),
+    bash("ask text: the main session still hears the owner approves", "aws s3 rm s3://b/k", True, "have the owner approve it", config=None),
+)
+SPAWN_CASES = (
+    spawn("spawn cap: a third Opus spawn is refused", True, "(rule: opus-cap)", files=SPAWN_TWO),
+    spawn("spawn cap: a second Opus spawn passes", False, files=((SPAWN_FILE, "a\ta1\n"),)),
+    spawn("spawn cap: an agent no longer running is not counted", False, files=((SPAWN_FILE, "a\ta1\na\ta9\n"),)),
+    spawn("spawn cap: two launches not yet started count", True, "(rule: opus-cap)", event={"background_tasks": []}, files=((SPAWN_FILE, "p\tt1\t9999999999\np\tt2\t9999999999\n"),)),
+    spawn("spawn cap: a launch whose start was recorded counts once", False, event={"background_tasks": []}, files=((SPAWN_FILE, "p\tt1\t9999999999\np\tt2\t9999999999\nd\tt2\n"),)),
+    spawn("spawn cap: a stale launch is not counted", False, event={"background_tasks": []}, files=((SPAWN_FILE, "p\tt1\t1\np\tt2\t1\n"),)),
+    spawn("spawn cap: a Sonnet spawn passes", False, event={"tool_input": {"model": "sonnet"}}, files=SPAWN_TWO),
+    spawn("spawn cap: a spawn with no model passes", False, event={"tool_input": {"description": "x"}}, files=SPAWN_TWO),
+    spawn("spawn cap: no task list lets the spawn run", False, event={"background_tasks": None}, files=SPAWN_TWO),
+    spawn("spawn cap: no session id lets the spawn run", False, event={"session_id": ""}, files=SPAWN_TWO),
+    spawn("spawn cap: an unreadable state lets the spawn run", False, is_exit_one=True, files=((SPAWN_FILE + "/x", ""),)),
+    spawn("spawn cap: an allowed Opus spawn is recorded as launching", False, wrote=(SPAWN_FILE, "p\ttoolu_new\t")),
+    Case("spawn cap: a started Opus agent is recorded", ("spawn_cap.py", "post"), {**SPAWN_EVENT, "tool_response": {"agentId": "agent-x", "resolvedModel": "claude-opus-5"}}, False, wrote=(SPAWN_FILE, "a\tagent-x")),
+    Case("spawn cap: an agent resolved to Opus is recorded", ("spawn_cap.py", "post"), {**SPAWN_EVENT, "tool_input": {"description": "x"}, "tool_response": {"agentId": "agent-x", "resolvedModel": "claude-opus-5"}}, False, wrote=(SPAWN_FILE, "a\tagent-x")),
+    Case("spawn cap: a started Sonnet agent is not recorded", ("spawn_cap.py", "post"), {**SPAWN_EVENT, "tool_input": {"model": "sonnet"}, "tool_response": {"agentId": "agent-x", "resolvedModel": "claude-sonnet-5"}}, False, not_wrote=(SPAWN_FILE, "a\tagent-x")),
+    Case("spawn cap: the dispatcher refuses the third Opus spawn", ("dispatch.py", "PreToolUse"), SPAWN_EVENT, True, "(rule: opus-cap)", files=SPAWN_TWO),
+)
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the hook cases: what the guard refuses, when a report goes back, when the Stop hook holds a turn, and what the context hook says.")
     parser.add_argument("--only", default="", help="run the cases whose name holds this text")
     parser.add_argument("--hooks", type=Path, default=HOOKS, help="the hooks folder to judge")
     parser.add_argument("--threads", type=int, default=JOBS, help="cases at once")
     arguments = parser.parse_args()
-    every = [*COMMIT_CASES, *GUARD_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
+    every = [*COMMIT_CASES, *GUARD_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *SPAWN_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
     cases = [case for case in every if arguments.only in case.name]
     failures = 0
     with ThreadPoolExecutor(arguments.threads) as pool:

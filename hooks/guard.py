@@ -2233,7 +2233,12 @@ def get_delete_text(rule: str, findings: Findings, cwd: str, /) -> str:
     return text + (f" The owner's command, since the file is tracked and changed: `{command}`." if command else "")
 
 
-def refuse(rules: list[str], findings: Findings, /, *, cwd: str = "") -> int:
+def get_agent_ask_text(what: str, /) -> str:
+
+    return f"`{what}` needs the owner's approval, which a sub-agent cannot get in time: stop this step, put it under Open in your report with the exact command, and go on. The main session or the owner decides."
+
+
+def refuse(rules: list[str], findings: Findings, /, *, cwd: str = "", is_agent: bool = False) -> int:
 
     missing = findings.missing_globs[0] if findings.missing_globs else MissingGlob("*", "this folder")
     glob_text = MESSAGES["glob"].format(folder=missing.folder, pattern=missing.pattern)
@@ -2248,6 +2253,9 @@ def refuse(rules: list[str], findings: Findings, /, *, cwd: str = "") -> int:
     bypass = MESSAGES[BYPASS_RULE].format(what=(findings.bypass or ["this command"])[0])
     git_shortcut = MESSAGES[GIT_SHORTCUT_RULE].format(what=(findings.git_shortcut or ["this git command"])[0])
     texts = {**MESSAGES, "delete": get_delete_text("delete", findings, cwd), AGENT_DELETE_RULE: get_delete_text(AGENT_DELETE_RULE, findings, cwd), "glob": glob_text, "pattern": PATTERN_REFUSAL, "denied": denied, "hidden": hidden, CLOUD_RULE: cloud, SECRET_RULE: secret, INSTALLER_RULE: installer, DBT_RULE: dbt, SNOW_RULE: snow, AGENT_RULE: agent, BYPASS_RULE: bypass, GIT_SHORTCUT_RULE: git_shortcut}
+    if is_agent:
+        whats = {ASK_RULE: "this package change", CLOUD_RULE: (findings.cloud or ["this command"])[0], SECRET_RULE: (findings.secret or ["this command"])[0], INSTALLER_RULE: (findings.installer or ["this command"])[0], DBT_RULE: (findings.dbt or ["this dbt command"])[0]}
+        texts |= {rule: get_agent_ask_text(what) for rule, what in whats.items()}
     lines = list(dict.fromkeys(f"Blocked by the harness guard (rule: {rule}): {texts[rule]}" for rule in rules if rule not in ASK_RULES))
     if not lines:
         reason = " ".join(f"The harness guard: {texts[rule]}" for rule in ASK_RULES if rule in rules)
@@ -2277,7 +2285,7 @@ def cap_spill_read(tool_input: dict, /) -> int:
     return 0
 
 
-def refuse_read(tool_input: dict, cwd: str, /) -> int:
+def refuse_read(tool_input: dict, cwd: str, /, *, is_agent: bool = False) -> int:
 
     label = get_read_secret_label(tool_input)
     if not label or not get_policy(cwd).ask_secrets:
@@ -2285,7 +2293,7 @@ def refuse_read(tool_input: dict, cwd: str, /) -> int:
     findings = new_findings()
     findings.secret.append(label)
 
-    return refuse([SECRET_RULE], findings)
+    return refuse([SECRET_RULE], findings, is_agent=is_agent)
 
 
 class WaitPiece(NamedTuple):
@@ -2443,7 +2451,7 @@ def judge_call(event: dict, /) -> int:
     tool_input = event.get("tool_input") or {}
     cwd = event.get("cwd") or os.getcwd()
     if event.get("tool_name") == "Read":
-        return refuse_read(tool_input, cwd) or cap_spill_read(tool_input)
+        return refuse_read(tool_input, cwd, is_agent=bool(event.get("agent_id"))) or cap_spill_read(tool_input)
     policy = get_policy(cwd)._replace(is_agent=bool(event.get("agent_id")))
     findings = new_findings()
     if event.get("tool_name") == "Bash":
@@ -2460,7 +2468,7 @@ def judge_call(event: dict, /) -> int:
             return 0
         hard = rewrite.refused
 
-    code = refuse(hard, findings, cwd=cwd)
+    code = refuse(hard, findings, cwd=cwd, is_agent=policy.is_agent)
     if code == 2:
         append_refusal_log(event, [rule for rule in hard if rule not in ASK_RULES])
 

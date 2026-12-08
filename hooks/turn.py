@@ -194,6 +194,18 @@ def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
     return has_widget or PICTURE_MARKS.search(raw_message) is not None
 
 
+def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
+
+    notice = {"type": "user", "message": {"role": "user", "content": prompt}}
+    if count_running_agents([*transcript, notice]) > 0:
+        return ""
+    headings = "; ".join(f"## {name}" for name in HEADINGS)
+    lead = "This wake closes a batch of agents, so the closing status opens with one picture (a table with 🟢 🟡 🔴 marks, bars or a widget) and then has these headings: "
+    tail = f"{headings}, plus an \"{AGENTS_HEADING}\" section naming each agent; write them in the one message you end on, so the turn is not held for them."
+
+    return lead + tail + read_visuals_guidance()
+
+
 def stop(event: dict, root: Path, config: dict, /) -> int:
     session = event.get("session_id") or "unknown"
     calls_path, blocks_path = get_state_paths(session)
@@ -236,7 +248,9 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     if hard and blocks < MAX_BLOCKS:
         write_atomic(blocks_path, str(blocks + 1))
         listed = "\n".join([*(f"- {problem}" for problem in hard), *(f"- note, does not hold the turn: {problem}" for problem in soft)])
-        print(json.dumps({"decision": "block", "reason": f"This turn ends with open checks:\n{listed}\nFix each, then stop."}))
+        remaining = MAX_BLOCKS - blocks - 1
+        count_note = f"This is hold {blocks + 1} of {MAX_BLOCKS}; {remaining} more after it, then the turn is let through." if remaining else f"This is the last hold ({blocks + 1} of {MAX_BLOCKS}); the next stop is let through."
+        print(json.dumps({"decision": "block", "reason": f"This turn ends with open checks:\n{listed}\n{count_note} Fix each, then stop."}))
         return 0
     has_status = calls >= min_calls or not missing
     if calls >= min_calls and not is_deferred:
@@ -249,7 +263,7 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     if picture_path.exists():
         picture_path.unlink()
     if hard:
-        print(json.dumps({"systemMessage": f"The turn ends with open checks: {'; '.join([*hard, *soft])}"}))
+        print(json.dumps({"systemMessage": f"The turn was let through after {MAX_BLOCKS} holds, with open checks: {'; '.join([*hard, *soft])}"}))
     elif soft:
         print(json.dumps({"systemMessage": f"Note, the turn is not held: {'; '.join(soft)}"}))
 
@@ -303,6 +317,10 @@ def main() -> int:
         picture_path = get_state_path(session, "picture")
         if not is_app_prompt and picture_path.exists():
             picture_path.unlink()
+        if is_app_prompt and deferred_path.exists():
+            guidance = get_batch_close_guidance(str(event.get("prompt") or ""), read_transcript(event.get("transcript_path") or ""))
+            if guidance:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": guidance}}))
     elif mode == "stop":
         return stop(event, root, config)
 

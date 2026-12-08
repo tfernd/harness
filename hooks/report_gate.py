@@ -84,6 +84,16 @@ def drop_unknown_sections(report: str, /) -> str:
     return "\n".join([*preamble, *(line for heading, lines in sections if heading in ORDER for line in lines)])
 
 
+def sort_sections(report: str, /) -> str:
+
+    preamble, sections = split_report(report)
+    ordered = sorted(sections, key=lambda section: ORDER.index(section[0]) if section[0] in ORDER else len(ORDER))
+    if [heading for heading, _ in ordered] == [heading for heading, _ in sections]:
+        return report
+
+    return "\n".join([*preamble, *(line for _, lines in ordered for line in lines)])
+
+
 def get_headings(report: str, /) -> list[str]:
 
     return [line[3:].strip() for line in get_unfenced_lines(report) if line.startswith("## ")]
@@ -228,9 +238,11 @@ def save_accepted_report(event: dict, report: str, /) -> str:
 def accept_handback(event: dict, report: str, /) -> int:
 
     saved_line = save_accepted_report(event, report)
+    is_resorted = report != event["tool_input"]["message"]
     if saved_line:
         add_note(event, saved_line)
-        updated = {**event["tool_input"], "message": f"{report}\n\n{saved_line}"}
+    if saved_line or is_resorted:
+        updated = {**event["tool_input"], "message": f"{report}\n\n{saved_line}" if saved_line else report}
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}))
 
     return 0
@@ -252,6 +264,7 @@ def check_handback(event: dict, /) -> int:
         return 0
     if get_send_backs(event) >= MAX_SEND_BACKS:
         return accept_handback(event, report)
+    report = sort_sections(report)
     problems = check_report(report)
     if not problems:
         return accept_handback(event, report)
@@ -294,6 +307,7 @@ def main() -> int:
     report = merge_reports(kept.merged, sent) if kept and sent else (kept.merged if kept else sent)
     if kept and sent == kept.raw:
         report = drop_unknown_sections(report)
+    report = sort_sections(report)
     problems = check_report(report)
     if not problems:
         finish(event)

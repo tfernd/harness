@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from progress import get_agent_path
-from common import EDIT_TOOLS, PLUGIN_PREFIX, find_project, get_git_index, get_scratch, get_scratch_folder, get_state_folder, make_note_output, read_tail, resolve
+from common import EDIT_TOOLS, PLUGIN_PREFIX, data_folder, find_project, get_git_index, get_scratch, get_scratch_folder, get_state_folder, make_note_output, read_tail, resolve
 from guard import Policy, get_git_subcommand, get_written_words, resolve_path
 from shell import get_segments
 
@@ -28,6 +28,10 @@ MARKER = "Harness skill text: "
 MARKER_TAG = re.compile(r"Harness skill text: ([\w:-]+)")
 MAX_INJECTED = 9500
 LOADED_TAIL_BYTES = 2097152
+GATE_FOLDER = "skill-gate"
+FULL_KIND = "full"
+NOTE_KIND = "note"
+READING_PREFIX = "reading "
 UNRESOLVED = "$`{}*?[(<>|&;!"
 HEREDOC = re.compile(r"^([^\n]*)<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\2\b", re.S | re.M)
 TENSOR_IMPORT = re.compile(r"^[ \t]*(?:import|from)[ \t]+(?:torch|jaxtyping|triton)\b", re.M)
@@ -98,6 +102,39 @@ def get_loaded(path: Path, /) -> set[str]:
             loaded.update(normalize(name) for name in MARKER_TAG.findall(line.decode(errors="replace")))
 
     return loaded
+
+
+def get_marker_folder(event: dict, /) -> Path | None:
+
+    session = re.sub(r"[^A-Za-z0-9_-]", "", str(event.get("session_id") or ""))[:80]
+    agent = re.sub(r"[^A-Za-z0-9_-]", "", str(event.get("agent_id") or ""))[:80] or "main"
+
+    return data_folder() / GATE_FOLDER / f"{session}.{agent}" if session else None
+
+
+def get_marker_path(folder: Path, skill: str, kind: str, /) -> Path:
+
+    return folder / f"{re.sub(r'[^A-Za-z0-9_-]', '', normalize(skill))}.{kind}"
+
+
+def has_marker(folder: Path | None, skill: str, kind: str, /) -> bool:
+
+    return folder is not None and get_marker_path(folder, skill, kind).exists()
+
+
+def claim_marker(folder: Path | None, skill: str, kind: str, /) -> bool:
+
+    if folder is None:
+        return True
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(get_marker_path(folder, skill, kind), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+
+    return True
 
 
 def get_transcript(event: dict, /) -> Path | None:
@@ -345,6 +382,13 @@ def make_context(missing: dict[str, str], plugin: Path, /) -> str:
     return "\n\n".join([*pieces, *notes])
 
 
+def make_read_notes(notes: dict[str, str], /) -> str:
+
+    lines = [f"Harness skill note: this call is {action}; load {skill} with the Skill tool before editing it." for skill, action in notes.items()]
+
+    return "\n".join(lines)
+
+
 def main() -> int:
     event = json.load(sys.stdin)
     cwd = event.get("cwd") or os.getcwd()
@@ -359,11 +403,17 @@ def main() -> int:
     path = get_transcript(event)
     if not needs or path is None:
         return 0
+    folder = get_marker_folder(event)
+    unseen = {skill: action for skill, action in needs.items() if not has_marker(folder, skill, FULL_KIND)}
+    if not unseen:
+        return 0
     loaded = get_loaded(path)
-    missing = {skill: action for skill, action in needs.items() if normalize(skill) not in loaded}
-    if missing:
-        plugin = get_plugin_root()
-        print(json.dumps(make_note_output(make_context(missing, plugin))))
+    missing = {skill: action for skill, action in unseen.items() if normalize(skill) not in loaded}
+    full = {skill: action for skill, action in missing.items() if not action.startswith(READING_PREFIX) and claim_marker(folder, skill, FULL_KIND)}
+    notes = {skill: action for skill, action in missing.items() if action.startswith(READING_PREFIX) and claim_marker(folder, skill, NOTE_KIND)}
+    text = "\n\n".join(piece for piece in (make_context(full, get_plugin_root()) if full else "", make_read_notes(notes)) if piece)
+    if text:
+        print(json.dumps(make_note_output(text)))
 
     return 0
 
