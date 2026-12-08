@@ -9,10 +9,7 @@ The main session reads your diff and can rerun your Judge. Your report says what
 made, what surprised you, and what is not proven. Keep it short. A passing check gets one line; quote a command only
 when it failed or matters.
 
-`hooks/report_gate.py` checks one thing: the required sections are there, as `##` headings in order. It sends back a
-report that misses or misorders one, naming the sections that are wrong. A refused handback: call it again with the
-whole report, fixed. A report sent back after you stopped: send only those sections again; the ones you leave out stay
-as they were.
+The gate refuses a report whose `##` sections are missing or out of order: send the whole report again. A report sent back after you stopped: send only those sections again.
 
 ## The form
 
@@ -38,15 +35,7 @@ line; a failing command quoted with its exit code>
 <done | partial | blocked>: <one sentence that fits everything above>
 ```
 
-| Section | When | Rule |
-|---|---|---|
-| Answer | Always | States what happened, not how good it is; the judgement waits for Verdict |
-| Not proven | Always | Never bare: "nothing" needs its reason |
-| Problems | If any | Only what a change to a brief, a rule or a tool would prevent; one cause from the list per item |
-| Next time | If different | Left out when you would do the same |
-| Open | If any | Includes a change needed in a file your brief does not name, with its file |
-| Feedback | If any | One line per item: `<tag> <file>: <the text to add or replace>`, tag `brief`, `rule` or `tool`; the main session applies or drops it at acceptance |
-| Verdict | Always | Last. `done`, `partial` or `blocked`, then one sentence |
+Answer states what happened; the judgement waits for Verdict. Not proven is never bare: "nothing" needs its reason. Problems holds only what a change to a brief, a rule or a tool would prevent, with one cause from the list. Open includes a change needed in a file the brief does not name, with its file. Feedback takes the tag `brief`, `rule` or `tool`; the main session applies or drops it. Verdict is last.
 
 A claim that something could not be done needs the quoted error of a real attempt; otherwise write
 `not attempted: <why>`, never "can't". A restriction is a conclusion earned from a real failure.
@@ -66,9 +55,6 @@ left to the main session, a path not exercised) without making the verdict `part
 - Long content (a plan, a spec, a list) goes to a file under `~/.local/state/harness/<project>/` or `/tmp/harness/<project>/`; the Answer holds its path and the decisions the main session needs, never the content.
 - Edits by other agents in the tree are one line, "live edits by others in: <files>", unless they changed a result; list them under Problems only then.
 
-- Send the report only after every background job you started has ended or been stopped; a stray job wakes you again after
-  the report. A job still needed is stopped and listed under Not proven with the command to rerun it.
-- Note a problem when it happens; a report written from memory drops it. A retry that cost nothing is left out.
-- "The agent itself" is a cause, and the most useful one to admit.
+- Note a problem as it happens.
 - Writing tics to avoid, each with a plain form: `references/prose.md`.
-- Mark a claim that isn't obvious as READ, DERIVED or PROBED (`harness:evidence`), with `path:line` or the command.
+- Mark claims as `harness:evidence` says.

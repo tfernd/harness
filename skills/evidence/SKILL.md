@@ -27,14 +27,7 @@ that matches today's inputs.
 
 ## Understanding an area before a change
 
-1. **Outline,** one call over the area's files: definitions (`grep -n '^def \|^class \|^function \|^export '`, or the
-   language's equivalent) and `wc -l`.
-2. **Entry points:** the public functions the change touches, and the dispatch that reaches them.
-3. **Callers:** grep each function you change over source, tests and scripts; a new signature changes every caller.
-4. **Judges:** the tests that cover the area and the inputs they iterate.
-5. **Bodies:** only what the change needs, several ranges per call, independent calls in one message. Read a long file
-   in pages of about 500 lines.
-6. **The map** in your report: functions you change, callers, judging tests, helpers to reuse.
+List the area's definitions and sizes, grep every caller of what you change, and name the tests that cover it.
 
 ## Answering as a scout
 

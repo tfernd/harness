@@ -25,20 +25,14 @@ feat(scope): add the thing
 - Types: `feat` a new capability; `fix` a bug; `perf` faster with the same behaviour; `refactor` new structure with the same
   behaviour; `test` tests only; `docs` documentation only; `style` formatting only; `build` packaging or dependencies;
   `ci` pipeline; `chore` other upkeep; `revert` undoes a commit.
-- No length limit, but say it plainly. No trailing period.
-- Imperative: "add", "fix", "remove", as in "this commit will add". No "added", no "adds".
-- Name the change, not the activity: `fix(parser): keep the last token`, never `fix: update parser` or `chore: changes`.
+- No trailing period (the hook refuses it). Name the change, not the activity.
 
 ## The body
 
 - A blank line after the subject, then at least one `* ` bullet (`- ` also counts). A long bullet continues on an indented line.
-- Say what was done and why, including the reason the diff can't show, and evidence where it matters: the check that ran, a
-  measured number with its baseline.
-- It describes only what this commit holds. Write it for a reader who never saw the conversation: no "as discussed", "the
-  user asked", "per the chat", no history of attempts; the why of the change stays.
+- Say what and why. Write it for a reader who never saw the conversation.
 - A commit that leaves fewer tests in its changed test files than HEAD needs the bullet `* Tests removed: <reason>`. A move
   that keeps the count passes. A test whose body is only `pass`, `...` or a docstring counts for nothing.
-- Below the bullets, after a blank line, a footer may hold `Refs: #123` and `BREAKING CHANGE: <what>`.
 
 ## No AI attribution
 
@@ -51,22 +45,19 @@ trailer, `--trailer` or `--author` whose name is an AI tool or model (`Jean-Clau
 ## One unit per commit
 
 - One logical change, and each commit leaves the tree working. Two changes are two commits, even in one file.
-- Stage by path, never `git add .` or `-A`: read `git status --short` first, then add what belongs.
+- Stage by path; the guard refuses `git add .` and `-A`.
 - `git apply --3way` and a merge stage what they change: read `git diff --cached --stat` before a commit of other files.
 - Never commit a secret, a generated file or a throwaway. A file you didn't change this unit stays out.
-- Read `git log -n 5 --format=%s` for the project's scopes.
 
 ## Safety
 
 - Commit only when the owner asks. A sub-agent never runs a git or gh command that writes.
-- Never `--no-verify`. A failing hook is a problem to fix, and a commit it stops did not happen, so never `--amend` after it.
-- `commit --amend`, `rebase` and every command that discards work are the owner's to run: the guard refuses them.
-- A force push is never made, by any agent, whoever asks: `--force`, `--force-with-lease`, `--force-if-includes`, `--mirror`, `--delete` and `--prune` on a push are refused. Pushed history changes only by the safe paths under "Pushed history".
+- Never `--no-verify`. A commit a hook stops did not happen: fix and commit again, no `--amend`.
+- The guard refuses amend, rebase, commands that discard work and force pushes (the flags are in `PUSH_DENIED`); the owner runs them. Pushed history changes only by the safe paths under "Pushed history".
 - A history rewrite is the owner's path, not an agent's: it runs in a mirror clone first, and each branch's trees are compared before and after; the working repo moves only once the push is done.
 - Commit on a branch when the project uses them; don't commit to the default branch unasked.
 - Pass a long message with `-F` from a file in `/tmp/harness/<project>/` written in an earlier call, or feed a quoted heredoc to the commit itself: `git commit -F - <<'EOF'`. The hook reads the message before the command runs, so
   it refuses what it cannot read: an editor, a variable or `$(...)`, or a file the same command writes, unless one plain `cat > /abs/FILE <<'EOF'` heredoc is the only writer of an absolute path.
-- After the commit, `git show --stat HEAD` must list the expected paths.
 
 ## Pushed history
 
@@ -89,7 +80,6 @@ The main session commits and pushes when the owner asks (the rules above).
 - Layout: `Paths:` (every file of the unit, one per line from the repository root, a removed tracked file marked
   `(removed)`; no folder, glob or `.`), a blank line, `Left out:` if a file is not the unit's, then `Message:`.
 - Message: by the rules above. A unit that works but is messy says `messy: <what>` in the body.
-- After the commit, `git show --stat HEAD` must list the proposal's paths; a difference goes to the owner.
 
 ## Releasing
 
@@ -97,7 +87,6 @@ Preparing is a doer's job; applying it (commit, push, `gh pr create`, merge, tag
 
 ## Commit units
 
-- Units, message form and the attribution ban: above.
 - Split the diff by purpose, not by file count: a fix, a refactor and a doc change are three units even in one file set.
 - The plan is a list in `/tmp/harness/<project>/`: for each unit the paths and the full message. A file in two units is split
   by hunk, and the plan says which hunks.
@@ -106,8 +95,7 @@ Preparing is a doer's job; applying it (commit, push, `gh pr create`, merge, tag
 
 ## The pre-push check
 
-Run the project's own check (named in `AGENTS.md`; often a `make check`) once, and quote its exit code. A failure stops
-the plan: report it with the cause. Never skip, loosen or replace the check.
+Run the project's check (named in `AGENTS.md`) once; a failure stops the plan.
 
 ## The PR body
 
@@ -124,7 +112,7 @@ Written like a commit body for a reader who never saw the conversation (The body
 - <what was not run or shown, and why>
 ```
 
-Every claim in it is backed by a command you ran. No AI attribution.
+The hook refuses AI attribution here too.
 
 Draft the body in `/tmp/harness/<project>/`, offer it with the push question, and keep it there until the PR merges; then it is the owner's to delete. The main session opens the PR
 (`gh pr create`) on the owner's word.
@@ -133,13 +121,8 @@ CI file basics (pins, permissions, concurrency): `harness:code-yaml`.
 
 ## Reading a failed run
 
-1. `gh run list --limit 5`, then `gh run view <id>` for the failing job.
-2. `gh run view <id> --log-failed | head -n 200` for the lines that say why; the first error line, not the last.
-3. Say whether the cause is the change, the workflow or the environment (a runner, a network call, a version), with
-   the line that shows it. Reproduce it locally before proposing a fix.
+Say whether the cause is the change, the workflow or the environment, with the line that shows it; reproduce it before proposing a fix.
 
 ## What the owner decides
 
-- Rewriting pushed history: the owner's alone (Safety). A plan uses the paths under "Pushed history"; if none fits, say so under Open and stop.
-- Push, opening the PR (`gh pr create`), merge, tag and release are the owner's words, relayed by the main session.
 - A review of the branch or PR before merge: `harness:review` (the branch and pull request steps).

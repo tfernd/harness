@@ -24,17 +24,10 @@ The orchestrator decides what goes in and briefs a worker to write the file. Tie
 
 ## Rules
 
-- **One home per fact.** A fact is stated once, in the contract or the decision that owns it; other units point to it.
-- **No unsettled choice.** Search the draft for "or", "either", "if possible", "etc.", "similar". Each hit is a
-  decision to make or a sentence to cut.
 - **Names exist.** Every path, function, command and test id the spec cites is checked in the tree (`harness:evidence`)
   or marked NEW with the file that will define it.
 - **Facts carry evidence.** A claim about the existing code has `path:line`; a claim about a tool or model has the doc
   or command that showed it.
-- **Short.** A spec states decisions, not reasoning; the reasoning goes in a line after the decision, only where a
-  worker would otherwise undo it.
-- **Frozen once started.** A change after workers start is an edit by the orchestrator, and every unit it
-  touches is re-briefed.
 
 ## Checking a spec
 
@@ -44,11 +37,4 @@ that no decision contradicts another.
 
 ## The cold read
 
-A cold reader is a `scout` that has only the spec (or brief) and the tree, none of the author's reasoning; it edits
-nothing and runs only commands that read. Two readers on a large job, run apart. It returns: the goal in one sentence;
-the files it would touch; the judge and result that count as done; a GUESS list of every decision it would have to
-guess (a name, a signature, a default, an order, a file not assigned, a word with two readings); and for every path,
-function, command, test id and flag the spec names, whether it exists, with the matching `path:line` quoted (a claim
-with no quoted line counts as not checked). Where two readers differ, the text is ambiguous there: fix the text. The
-main session checks a claimed name by one grep before changing the spec. A cold read finds gaps in the text, not a
-misreading of the owner (that is the read-back in `harness:orchestrator`).
+A cold reader is a read-only `scout` that has only the spec (or brief) and the tree. Two readers on a large job, run apart. Each returns: the goal in one sentence; the files it would touch; the judge and result that count as done; a GUESS list of every decision it would have to guess (a name, a signature, a default, an order, a file not assigned, a word with two readings); and for every path, function, command, test id and flag the spec names, whether it exists, with the matching `path:line` quoted. Where two readers differ, fix the text. The main session checks a claimed name by one grep before changing the spec.
