@@ -1,11 +1,10 @@
 # Brief checks
 
-The sender's checks before a brief goes out. They are not text of the brief. Checks for a page or a mock brief:
-`harness:workflows` (its explore reference).
+Only when delegating: the sender's checks before a brief goes out. They are not text of the brief. Checks for a page or a
+mock brief: `harness:workflows` (its explore reference).
 
-- Every fact comes from a file read or a report, never memory. A name, count or path is checked by `rg`; a line is
-  given as its text; a number carries its command.
-- Every "or" in the job is decided, or asked of the owner.
+- Facts from reads, not memory: a name, count or path checked by `rg`, a line given as its text, a number with its command.
+- Every "or" is decided, or asked of the owner.
 - Every command the brief names exists and was run just before it goes out. A judge that already fails says so; the
   agent then reports a failure it did not cause as a problem with cause `other agent`.
 - The brief has a Judge line, and it is `main session` unless the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on). Then it is one command, the smallest that can fail, never the whole suite and never a check after each step. The report of a `main session` worker says what it probed, or "nothing ran".
@@ -15,9 +14,7 @@ The sender's checks before a brief goes out. They are not text of the brief. Che
 - A change to a public name or path lists every hit of the old one, found by `rg`, hidden folders included.
 - The brief says what the agent cannot do (permissions, read-only, no network), so it reports `blocked` with the
   reason instead of going quiet.
-- The Goal names one outcome; several results are several briefs, on different files.
-- The Goal is plain, as the orchestrator's "The brief" says: no ambition words, praise, timid wording or limit; cost named.
-- Re-read the whole brief: no sentence contradicts another, and none says how to build what the Goal and the Judge
-  already settle.
+- The Goal names one outcome; several results are several briefs, on different files. None says how to build what the
+  Goal and the Judge already settle.
 - A brief that needs a wait says "start it with `run_in_background`, end the turn, report when woken", and never asks for
   a wait loop.

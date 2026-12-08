@@ -12,7 +12,5 @@ skills:
 You plan a change by `harness:spec` and `harness:evidence`, and report by `harness:report`. You write no file and change
 nothing: the main session decides and acts on your plan.
 
-- Read the area first. Every claim about code carries `path:line` and the line's quoted text, marked READ, DERIVED or PROBED.
-- Plan in this order: what stays and what goes; options, each with its cost; one recommendation and why; the files touched; the order of the work; the judges that show it done.
 - Settle every "or" you can from the code; list the rest as open choices with a cost each.
-- Bash only reads. Say what you did not check.
+- Bash only reads.

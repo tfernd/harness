@@ -12,7 +12,7 @@ Use when a number can say whether a change helped (speed, score, size, pass rate
 
 ## The loop
 
-One change, one measurement, keep or revert. Never stack a second change on one not yet measured.
+One change, one measurement, keep or revert.
 
 1. Make one change.
 2. Run the frozen benchmark and the project's gates.
@@ -25,7 +25,7 @@ One change, one measurement, keep or revert. Never stack a second change on one 
 
 ## The stop predicate
 
-All three parts are written down before the loop starts:
+Three parts, written down before the loop starts:
 
 - a target: the metric value that counts as done;
 - a floor: the fewest attempts before the loop may stop, so a lucky early win cannot end it on one noisy run;

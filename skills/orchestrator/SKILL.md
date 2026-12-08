@@ -71,8 +71,8 @@ one outcome per brief. A Goal that lists several results is several briefs, on d
 
 A Goal is plain: the outcome and everything that matters for it, cost included ("as few parts as that takes"), since an
 agent buys what the Goal names with whatever it leaves out. Open work asks for a rough working version first, then
-improvement on it. Ambition words ("the best ever"), praise, timid wording ("just try") and token, turn or time limits
-steer badly. "It cannot be done, because ..." and "the evidence does not show it" are valid results, and the Goal says
+improvement on it. Ambition words ("the best ever"), praise, timid wording ("just try") and invented token, turn or time limits
+steer badly; a real limit goes on the `Limit` line, never in the Goal. "It cannot be done, because ..." and "the evidence does not show it" are valid results, and the Goal says
 so. Depth of thought is the reasoning effort, not wording: each role runs at its default, and the main session passes a
 higher `effort` only when the owner asks, saying so in one line.
 
@@ -81,6 +81,8 @@ Role:   the role, and any change to it (a model step, a lens) with its why
 Goal:   the outcome in one sentence, with the why
 Input:  the files the job writes, and the paths worth reading first; never pasted code
 Judge:  always present; `main session` by default (the main session decides done by its own run; the worker still may probe and says what it probed, and a brief with no Judge line is read so). A command only when the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on), with what it prints today when "unchanged" or "already failing" matters. The project's `AGENTS.md` wins when it forbids or narrows what a worker runs; a line there that permits a run is no reason for a brief to ask for one
+Mode:   optional: `quick` (finish fast, rough is fine) or `thorough` (use what it takes); the default is the role's own pace
+Limit:  optional, only a real one the owner or the system gave (a deadline, a usage window, a CI timeout), with its source
 Tree:   only when others edit the tree: the base commit and their folders
 Runs:   only when something is off limits: what the agent may not run or reach
 ```

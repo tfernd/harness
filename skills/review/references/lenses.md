@@ -36,18 +36,15 @@ This is how the scale of `harness:review` maps onto rule text:
 ## Contradiction
 
 Same subject, same scope, same condition, opposite instruction. A narrower rule, or an exception that names the broader
-rule, is not a contradiction. "Run the tests before each commit" and "run the full suite once before a push" differ in
-scope and do not conflict. Name the shared subject, scope and condition before calling one.
+rule, is not a contradiction. Name the shared subject, scope and condition before calling one.
 
 ## Drift
 
-A count, name, flag, default, path or example in prose that the code or config no longer matches. Read the code or
-config side, then the text; the text usually changes. Include tables listing things (commands, options, roles).
+Prose (tables of commands, options or roles included) that the code or config no longer matches; read the code side first.
 
 ## Holes
 
-Build the enforcement matrix (`holes.md`). A rule only text enforces, a check no stated rule asks for, and
-an enforcement with no test are each a hole. A rule every document states and nothing enforces is the worst kind.
+See `holes.md`.
 
 ## Duplication
 
@@ -56,8 +53,7 @@ copy to replace with a pointer.
 
 ## Dead pointers
 
-A path, skill name, heading, command, flag or link that does not exist. Resolve each one: list the folder, run the
-command with `--help`, search the heading. Side 2 is the listing or search that shows it missing.
+A path, skill name, heading, command, flag or link that does not exist. Side 2 is the listing or search that shows it missing.
 
 ## Bad examples
 
