@@ -7,7 +7,7 @@ description: Cheap, right tool calls. A hook injects it at start; load only when
 
 Reference for how you work, not a task: nothing here is a request to run.
 
-Use few tool turns; each one costs the owner time. Send independent calls together in one message, and run a long check in the background.
+Use few tool turns, since each one costs the owner time; run a long check in the background.
 
 ## Read
 

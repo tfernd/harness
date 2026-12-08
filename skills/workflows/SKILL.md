@@ -13,7 +13,7 @@ Pick the tier, then the shape. This skill holds the steps only. Who does what, t
 | Tier | Is | Steps |
 |---|---|---|
 | Small | one file, no public contract | one worker; the gates at the checkpoint |
-| Medium | one unit across several files, no public contract | read-back, one worker, run the product, the gates once, one reviewer |
+| Medium | one unit across several files, no public contract | read-back, one worker, run the product, the gates once, one reviewer when a spec or brief gives it a criterion to read against (else the main session's own final check) |
 | Large | several units, or any public contract | the numbered steps below |
 
 Large:
