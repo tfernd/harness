@@ -31,6 +31,7 @@ SUMMARY_KEYS = ("command", "file_path", "notebook_path", "path", "pattern", "des
 PROGRESS_KEEP_DAYS = 7
 SECONDS_PER_DAY = 86400
 SECONDS_PER_MINUTE = 60
+LIMIT_LINE = re.compile(r"^[ \t]*Limit:[ \t]*(\S.*)$", re.MULTILINE)
 
 
 def get_agent_path(event: dict, /) -> Path | None:
@@ -101,6 +102,20 @@ def get_start_time(event: dict, /) -> str:
         return ""
 
     return started.astimezone().isoformat(timespec="seconds")
+
+
+def get_brief_limit(path: Path, /) -> str:
+
+    try:
+        with open(path, errors="replace") as file:
+            content = json.loads(file.readline())["message"]["content"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if isinstance(content, list):
+        content = "\n".join(str(block.get("text", "")) for block in content if isinstance(block, dict))
+    found = LIMIT_LINE.search(content) if isinstance(content, str) else None
+
+    return found.group(1).strip() if found else ""
 
 
 def get_minutes_since(started: object, /) -> int | None:
@@ -266,6 +281,10 @@ def main() -> int:
     is_first = not call_id or not is_written or turns.last[0].get("id") == call_id
     if num_turns % every == 0 and is_first:
         write_progress(event, num_turns)
+        limit = get_brief_limit(path)
+        minutes = get_minutes_since(get_start_time(event)) if limit else None
+        if minutes is not None:
+            print(json.dumps(make_note_output(f"Elapsed: {minutes} min of the brief's limit ({limit})")))
 
     return 0
 
