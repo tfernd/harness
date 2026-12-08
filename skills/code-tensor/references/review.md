@@ -1,6 +1,6 @@
 # Review lens: tensor code
 
-For each row, run the exposing input; a finding needs the output that shows it (`harness:review`). Skip a row that does not apply.
+For each row, run the exposing input; a finding needs the output that shows it (`harness:review`).
 
 | Fault | Exposing input |
 |---|---|
@@ -19,8 +19,5 @@ For each row, run the exposing input; a finding needs the output that shows it (
 | Ambient device | a factory (`zeros`, `arange`, `tensor`, `full`, `rand`) with no `device=` taking it from an input |
 | Ties | two equal candidates; the earliest must win |
 | Same-route oracle | an expected value built by the same calls as the code (the same `.to(float16)`) proves nothing; ask for float64 or a slow loop, and a tolerance measured from the dtype's eps |
-| Default tolerance | `assert_close` or `allclose` with no `rtol` and `atol` |
-| Lossy step | a cast, round or clamp whose safety fact is not visible above it |
-| Repeated fact | an entry check that repeats a type |
 
-Triton rows: `references/triton.md`.
+A lossy step with no visible safety fact, or an entry check that repeats a type: principles 4 and 2 of `harness:code-tensor`. Triton rows: `references/triton.md`.

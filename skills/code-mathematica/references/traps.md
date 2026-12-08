@@ -4,9 +4,6 @@ Each row was run (Wolfram 14.3). The result column is the kernel's output; the r
 
 | Trap | Run, result | Rule |
 |---|---|---|
-| `==` against `===` | `(x + 1)^2 == x^2 + 2 x + 1` stays unevaluated; `(x + 1)^2 === x^2 + 2 x + 1` is `False` | `===` asks for the same expression, `==` stays a claim; neither proves an identity: use `law` |
-| `=` against `:=` | `g := RandomInteger[100]; g === g` is `False`; `f = x^2` stores `x^2` | `=` for a value that must stay fixed, `:=` for a function of its arguments |
-| `/.` against `//.` | `f[f[a]] /. f[u_] :> u` is `f[a]`; with `//.` it is `a` | one pass or until fixed: say which |
 | Simplify's generic answers | `Simplify[(x^2 - 1)/(x - 1)]` is `1 + x`; the original is undefined at 1 | a rational identity holds where defined; the library skips sample points outside the domain |
 | `Solve` drops special cases | `Solve[a x == b, x]` is `{{x -> b/a}}`; `Reduce[a x == b, x]` is `(b == 0 && a == 0) \|\| (a != 0 && x == b/a)` | `Reduce` when parameters can vanish |
 | `PowerExpand` is unsound | `PowerExpand[Sqrt[x^2]]` is `x`; at `x = -1` that is `-1` and `Sqrt[(-1)^2]` is `1` | never in a proof; state `x >= 0` and use `Simplify` with it |
@@ -19,6 +16,5 @@ Each row was run (Wolfram 14.3). The result column is the kernel's output; the r
 | Vacuous assumptions | `Resolve[ForAll[x, x > 1 && x < 0, x == 5], Reals]` is `True`; `Simplify[x == 5, x > 1 && x < 0]` emits `cas` (contradictory assumptions) | `Check` turns that message into a failure; `Resolve` gives no message, so the library asks `FindInstance` for a satisfying point first |
 | `ForAll` holds its variables | `vars = {x, y}; Resolve[ForAll[vars, x^2 + y^2 >= 2 x y], Reals]` returns the input unevaluated; with `Evaluate[vars]` it is `True` | insert a variable list with `Evaluate` or `With` |
 | Default `NIntegrate` | `NIntegrate[Sin[x]/x, {x, 0, Infinity}]` is `1.5707963472...`, `Pi/2` is `1.5707963267...` | set `WorkingPrecision`, compare to a tolerance you can state, and rely on a symbolic result for the claim |
-| `Limit` gives `Indeterminate` | `Limit[Sin[1/x], x -> 0]` is `Indeterminate` | a failure, never a pass |
 | Canonical forms know no identities | `Expand[Together[Cos[x]^2 + Sin[x]^2 - 1]]` is `-1 + Cos[x]^2 + Sin[x]^2` | turn trig into a polynomial in `c`, `s` and reduce by `c^2 + s^2 - 1` |
 | Assumptions change the answer | `Simplify[Sqrt[x^2]]` is `Sqrt[x^2]`; with `x < 0` it is `-x`; `Refine[Sqrt[x^2], x < 0]` is `-x` | state the assumption in the claim, not in a global `$Assumptions` |

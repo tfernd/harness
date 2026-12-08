@@ -28,8 +28,7 @@ Python rules: `harness:code-python`. Tests: `harness:testing`. A reader checks o
 - Every tensor parameter, return and dataclass field is `Dtype[Tensor, "axes"]`; a bare `Tensor` carries no claim.
   Dtype-agnostic code uses `Shaped`.
 - A recurring axis string is one named alias, defined in the module that owns the axis.
-- Axes carry meaning: `Float[Tensor, "batch heads seq head_dim"]` for a query, `Float[Tensor, "batch heads seq seq"]` for
-  its attention scores. A constrained scalar (`num_channels`, `num_heads`) is an annotated type that rejects `bool`.
+- Axes carry meaning: `"batch heads seq head_dim"`. A constrained scalar (`num_channels`, `num_heads`) is an annotated type that rejects `bool`.
 - A value fact no type states is checked once, where the value enters: `check_<what>(value, /, *, name)` returns `None`
   and raises `ValueError` naming the value. In tensor code a value invariant is never an `assert`; use the entry check.
   (`harness:code-python` keeps `assert` for other internal invariants.)
@@ -37,14 +36,13 @@ Python rules: `harness:code-python`. Tests: `harness:testing`. A reader checks o
 - One switch turns the value checks off, read at call time from an environment variable (no module-level mutable state):
   `def are_value_checks_enabled() -> bool: return os.environ.get("PROJECT_VALUE_CHECKS", "1") != "0"`, and each
   `check_<what>` starts with `if not are_value_checks_enabled(): return None`.
-- Half precision (float16, bfloat16): compute in float32, clamp on one line, cast back on the next. Tests assert the
-  output dtype equals the input's.
+- Half precision: compute in float32. Tests assert the output dtype equals the input's.
 - jaxtyping, the import hook, symbolic dims, dtype names, beartype: `references/types.md`.
 
 ## Tests
 
 - **Batch law:** `f(stack(xs)) == stack(f(x) for x in xs)` for any function with a variadic leading axis. It catches
-  most broadcasting, reshape and reduction-axis bugs and needs only the signature.
+  most broadcasting, reshape and reduction-axis bugs and needs only the signature. Leading shapes of 0, 1 and 2 axes, distinct prime axis sizes.
 - **A type-failure test** asserts the exact error (`jaxtyping.TypeCheckError`, `ValueError` for an entry check), never `Exception`.
 - **Laws:** round trip on the stated domain, idempotence (clamping twice equals once), equivariance (softmax
   is unchanged by adding a constant per row; layer norm by a per-row shift and scale), monotonicity. Each test names the bug it fails on.

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Mathematica
 
-Match the surrounding code's comment density and idiom: `harness:code`. Tolerances and judges: `harness:testing`. Claim kinds with a tested line each:
+Tolerances and judges: `harness:testing`. Claim kinds with a tested line each:
 `references/claims.md`. Functions that look right and are not: `references/traps.md`. The claim library to copy:
 `references/library.md`.
 
@@ -23,16 +23,14 @@ Answers come from heuristics with no trusted core. A claim is worth what its lev
 | table | Finite n | no proof for all n without an induction step |
 
 - A claim no level reaches is `not shown`, and the script fails. "This cannot be shown in Mathematica, because ..." is a valid line: write it in the project's notes, never a pass.
-- `Indeterminate`, a timeout and any Wolfram message are failures. `Quiet` only for one named message.
+- `Quiet` only for one named message.
 
 ## The proof script is the theorem list
 
-A `.wls` file of `section`, `note`, `definition`, `law`, `invariant`, `check`, `certificate`, `table`, `sampled`, `reference`, ending in `finish[]`. One claim per line, long lines, names that say the claim in plain words (`"square root of a square needs x >= 0"`). Section, note, definition and claim append to a ledger (kind, level, method, statement as TeX, assumptions, holds, sample count) exported as JSON, so pages render from the proofs and cannot drift. The library: `references/library.md`.
+One claim per line, long lines, names that say the claim in plain words (`"square root of a square needs x >= 0"`). Claims append to a ledger exported as JSON; library: `references/library.md`.
 
-- The count of claim calls is read from the file by `finish[]`, never typed; a run that executes another number fails. Limit: a claim inside `Table` or `Map` counts once in the file.
-- Each claim states its assumptions as the third argument and they must be satisfiable: a statement under impossible assumptions is `True` for `Resolve`, so the library fails a claim with no satisfying point.
-- Sampling is seeded and covers zero, negative, small and large values inside the assumptions; when no point fits the assumptions the claim fails as `not sampled`.
-- Falsify first: sample exact rationals before any symbolic call, so a wrong claim costs milliseconds.
+- Limit: a claim inside `Table` or `Map` counts once in the file.
+- Each claim states its assumptions as the third argument and the library fails unsatisfiable ones.
 - Exact reference values the project's tests use go through `reference[name, value]` (30 digits, JSON), never typed by hand.
 
 ## Per kind
@@ -53,20 +51,17 @@ A `.wls` file of `section`, `note`, `definition`, `law`, `invariant`, `check`, `
 
 ## When a law fails
 
-First decide whether the claim or the formula is wrong: sample it, find the smallest counterexample, read it. Never loosen the claim, widen a tolerance, or add an assumption to make it pass; an added assumption is a new claim and is stated as one.
+Never loosen the claim, widen a tolerance, or add an assumption to make it pass; an added assumption is a new claim and is stated as one.
 
 ## Speed
 
-- Canonical forms (`Expand`, `Together`, `PolynomialReduce`) before `FullSimplify`; narrow `FullSimplify` with assumptions or `TransformationFunctions`.
 - A time limit per claim, from the project (`Claims`claimSeconds`, set from its `AGENTS.md`), never invented here.
-- A kernel start costs seconds (about 2 s here): many claims per script, never one script per claim. Rationals over floats.
+- A kernel start is slow: many claims per script, never one script per claim.
 
 ## Code
 
-- A `.wls` script with a shebang, run by `wolframscript -file`, the exit code set by `Exit`. No notebooks for agents.
-- `Module`, `With`, `Block` for locals. No global single-letter symbol another file assigns; the symbols a claim states stay free.
-- A library goes in its own context (`BeginPackage`), loaded by `Get` on a path built from `$InputFileName`.
-- Short output: `Short`, `InputForm`. One line per result.
+- The exit code is set by `Exit`. No notebooks for agents.
+- No global single-letter symbol another file assigns; the symbols a claim states stay free.
 - `CodeInspector`CodeInspectSummarize` runs at the seam, once per unit, not per edit: a kernel start is too slow for an edit hook.
 
 ## What no tool checks

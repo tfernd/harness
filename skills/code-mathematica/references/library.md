@@ -11,12 +11,7 @@ finish[];
 ```
 
 - `30` stands for the number the project's `AGENTS.md` sets; the library exits 2 when `claimSeconds` is not a number.
-- `law` and `invariant` take an equation (canonical form, then `FullSimplify`, with exact-rational falsification first) or a real statement (`Resolve`, then a counterexample search). `check` takes a computed condition, `certificate[name, found, verify]` a searched object and an exact check, `table` finite cases, `sampled` evidence, `reference` an exported value.
-- Every message is a failure (`Check`); a timeout and `Indeterminate` fail. A sample-free or unsatisfiable claim fails.
 - Environment: `CLAIMS_LEDGER` names the JSON ledger path, `CLAIMS_REFERENCE_FILE` the reference values path; both are optional and written only by `finish[]`.
-- `isZero[difference, assumptions]` is exported so a `certificate` check uses the same decision.
-- Samples: seed `20240601`, 200 draws from a pool of zero, signs, halves, thirds and 10^3, 10^6 mixed with small rationals; points are kept only where the assumptions are `True`.
-- `ForAll` holds its variable list; the library inserts it with `Evaluate` (`references/traps.md`).
 
 ```wolfram
 BeginPackage["Claims`"];
