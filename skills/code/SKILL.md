@@ -35,8 +35,7 @@ expression is split into named parts (Compound expressions below), never across 
 
 ## Naming
 
-Code is read by agents that trust a name and do not reread the body. A misleading or empty name is a bug. The name
-carries the meaning, so a comment that restates a name means the name is wrong: rename first.
+Rename before commenting; a comment that restates a name means the name is wrong.
 
 ### Functions
 
@@ -56,37 +55,27 @@ carries the meaning, so a comment that restates a name means the name is wrong: 
 | No abbreviations | `cfg`, `btn`, `res` | `config`, `button`, `response` |
 | No negatives | `is_not_disabled` | `is_enabled` |
 
-Generic words never stand alone: `data`, `info`, `result`, `tmp`, `value`, `item`, `handle`, `process`, `manager`,
-`util`, `helper`, `x`. Add what makes them specific (`item` becomes `cart_item`), or drop the word.
-
 ### Across a codebase
 
-- One word per concept. If `fetch` reads from the network, `get` computes and `load` reads a file, each keeps that
-  meaning everywhere; never `fetch_user` beside `get_order` for the same act. Grep the project's verb before choosing.
+- One word per concept across the codebase.
 - Use the domain's own words, as its owners say them, not a synonym of your own.
-- Names that grep: distinct enough that a search finds every use and nothing else. Avoid a name that is a substring
-  of many others, and keep a literal key (a column, a CSS class, a config key) spelled the same at each use.
+- Names that grep: keep a literal key (a column, a CSS class, a config key) spelled the same at each use, and avoid a name that is a substring of many others.
 
 ### Compound expressions
 
-Split a long condition into named parts. A name longer than the expression it replaces is fine.
+Split a long condition into named parts.
 
 ```python
-x = a > 0 and b != "" and c in allowed
-
 is_positive = a > 0
 has_label = b != ""
-is_allowed = c in allowed
-is_valid = is_positive and has_label and is_allowed
+is_valid = is_positive and has_label and c in allowed
 ```
 
 ### Renaming
 
 - Rename when the meaning changes. A function that now also deletes is renamed in the same change.
-- Update every caller, test and doc (grep the old name); leave no old name behind.
 - A rename alone is a refactor (`references/refactor.md`): no behaviour change in the same commit.
 
 ## What no tool checks
 
-Whether a name says enough without a comment ("would the code be harder to read without this name being clearer?"), whether a name is true to the body, whether two names mean one concept, and whether a domain word is the owners'.
-A linter checks casing at most (the ruff starter ignores line length, `E501`); the reviewer reads for the rest (`harness:review`). Python split statements and missing annotations (and comments and docstrings, when the owner file turns those rules on) are checked by the lint hook (`harness:code-python`); other languages are not.
+Whether a name says enough, is true to the body, and is the domain owners' word: the reviewer reads for these (`harness:review`). Python split statements and missing annotations (and comments and docstrings, when the owner file turns those rules on) are checked by the lint hook (`harness:code-python`); other languages are not.

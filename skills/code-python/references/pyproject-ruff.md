@@ -32,7 +32,4 @@ exclude-newer = "7 days"
 
 Why 320 and no magic trailing comma: ruff then joins every statement onto one line itself, and the lint hook's `split` rule is on only with this config or with none.
 
-Meaning of the selected sets: pycodestyle errors and warnings (`E`, `W`), pyflakes (`F`), import order (`I`),
-bugbear (`B`), pyupgrade (`UP`), complexity (`C90`), simplify (`SIM`), flat returns (`RET`), no `global`
-(`PLW0602`, `PLW0603`), unused arguments (`ARG`). `E501` is ignored because the formatter owns line layout;
-`exclude-newer` makes uv ignore releases newer than 7 days.
+`E501` is ignored because the formatter owns line layout; `exclude-newer` makes uv ignore releases newer than 7 days.
