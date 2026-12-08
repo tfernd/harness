@@ -18,9 +18,7 @@ from typing import NamedTuple
 from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, record_background_job, write_atomic
 from skill_gate import get_written_project_files
 
-MIN_CALLS = 3
 HEADINGS = ("Verdict", "Done", "Needs you", "Next")
-MAX_BLOCKS = 3
 APP_PROMPT = re.compile(r"<task-notification>|<agent-message ")
 APP_PROMPT_HEAD = 600
 NOTIFICATION = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>[\s\S]*?<status>([^<]+)</status>")
@@ -174,6 +172,11 @@ def check_agents(message: str, call_lines: list[str], /) -> list[str]:
     ]
 
 
+def has_work(call_lines: list[str], /) -> bool:
+
+    return any(line.split("\t", 1)[0] in EDIT_TOOLS | AGENT_TOOLS or line.startswith("Bash\t") for line in call_lines)
+
+
 def read_visuals_guidance() -> str:
 
     try:
@@ -213,8 +216,8 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     settings = config.get("stop", {})
     carried_path = get_state_path(session, "carried")
     call_lines = read_lines(calls_path)
-    calls = len(call_lines)
-    min_calls = settings.get("min_calls", MIN_CALLS)
+    all_call_lines = [*read_lines(carried_path), *call_lines]
+    is_due = has_work(call_lines)
     transcript = read_transcript(event.get("transcript_path") or "")
     raw_message = get_last_message(event, transcript)
     message = "\n".join(get_unfenced_lines(raw_message))
@@ -224,17 +227,16 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     is_deferred = False
     found = {line.strip() for line in message.splitlines()}
     missing = [name for name in settings.get("headings", HEADINGS) if f"## {name}" not in found]
-    if calls >= min_calls:
+    if is_due:
         if missing and count_running_agents(transcript) > 0:
             is_deferred = True
             write_atomic(deferred_path, "1")
         elif missing:
             hard.append(
-                f'the turn ran agents or edited files ({calls} calls), so the closing message needs the job status, as '
+                f'the turn ran agents or changed files, so the closing message needs the job status, as '
                 f'"## NAME" lines: {"; ".join(missing)}; open it with one picture (harness:visuals)'
             )
-    if (calls >= min_calls or not missing) and not is_deferred:
-        all_call_lines = [*read_lines(carried_path), *call_lines]
+    if (is_due or not missing) and not is_deferred:
         soft += check_agents(message, all_call_lines)
         has_agent_call = any(line.split("\t", 1)[0] in AGENT_TOOLS for line in all_call_lines)
         if has_agent_call and not missing and not has_picture(raw_message, call_lines):
@@ -243,27 +245,25 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
             else:
                 write_atomic(picture_path, "1")
                 hard.append(PICTURE_HOLD + read_visuals_guidance())
-    count = blocks_path.read_text().strip() if blocks_path.exists() else ""
-    blocks = int(count) if count.isdecimal() and count.isascii() else 0
-    if hard and blocks < MAX_BLOCKS:
-        write_atomic(blocks_path, str(blocks + 1))
+    held = "\n".join(hard)
+    previous = blocks_path.read_text() if blocks_path.exists() else ""
+    if hard and held != previous:
+        write_atomic(blocks_path, held)
         listed = "\n".join([*(f"- {problem}" for problem in hard), *(f"- note, does not hold the turn: {problem}" for problem in soft)])
-        remaining = MAX_BLOCKS - blocks - 1
-        count_note = f"This is hold {blocks + 1} of {MAX_BLOCKS}; {remaining} more after it, then the turn is let through." if remaining else f"This is the last hold ({blocks + 1} of {MAX_BLOCKS}); the next stop is let through."
-        print(json.dumps({"decision": "block", "reason": f"This turn ends with open checks:\n{listed}\n{count_note} Fix each, then stop."}))
+        print(json.dumps({"decision": "block", "reason": f"This turn ends with open checks:\n{listed}\nFix each, then stop. A reply that leaves the same checks open is let through."}))
         return 0
-    has_status = calls >= min_calls or not missing
-    if calls >= min_calls and not is_deferred:
+    has_status = is_due or not missing
+    if is_due and not is_deferred:
         write_atomic(calls_path, "")
     if has_status and not is_deferred:
         write_atomic(carried_path, "")
     if not is_deferred and deferred_path.exists():
         deferred_path.unlink()
-    write_atomic(blocks_path, "0")
+    write_atomic(blocks_path, "")
     if picture_path.exists():
         picture_path.unlink()
     if hard:
-        print(json.dumps({"systemMessage": f"The turn was let through after {MAX_BLOCKS} holds, with open checks: {'; '.join([*hard, *soft])}"}))
+        print(json.dumps({"systemMessage": f"The turn was let through with the same checks open as the last hold: {'; '.join([*hard, *soft])}"}))
     elif soft:
         print(json.dumps({"systemMessage": f"Note, the turn is not held: {'; '.join(soft)}"}))
 
@@ -313,7 +313,7 @@ def main() -> int:
             deferred_path.unlink()
         if not is_app_prompt:
             write_atomic(calls_path, "")
-        write_atomic(blocks_path, "0")
+        write_atomic(blocks_path, "")
         picture_path = get_state_path(session, "picture")
         if not is_app_prompt and picture_path.exists():
             picture_path.unlink()

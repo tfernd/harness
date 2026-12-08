@@ -72,7 +72,7 @@ Use few tool turns, since each one costs the owner time; run a long check in the
   bound; you are cut and wait again. Never `sleep N; <read>`.
 - Never detach a job with `&`, `nohup`, `setsid` or `disown`: the tracked task is then the wrapper and its notification fires early. Run the job itself with `run_in_background: true`; the guard refuses a detach.
 - While a background job of yours still runs, the guard refuses a foreground call that only waits (`echo`, `sleep`, `pgrep`,
-  `ps`, a wait loop, `tail --pid`) and a second read of its output file within 5 minutes: end the turn instead.
+  `ps`, a wait loop, `tail --pid`) and a second read of its output file while the output has not grown since the last read: end the turn instead.
 - A wait loop is only for a condition that is not a command you started, and it goes out with `run_in_background: true`:
   `timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'`. A service coming up:
   `curl --retry 30 --retry-connrefused --retry-delay 1 -sf URL`. A process: `timeout 5 tail --pid=PID -f /dev/null`.

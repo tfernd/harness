@@ -33,7 +33,6 @@ ID_CHARS = 8
 VERSION_CHARS = 12
 SEARCH_CHARS = 40
 COMMIT_CLAUSE_CHARS = 50
-SENDBACK_FRICTION_MIN = 4
 SENDBACK_TEXT = "Your report breaks the report skill's form"
 VERSION_PATTERN = re.compile(r"plugins/cache/harness/harness/([0-9a-f]{6,40})")
 CAUSE_PATTERN = re.compile(r"\(cause:\s*([^)]*)\)")
@@ -46,7 +45,6 @@ TARGET_PATTERN = re.compile(rf"`((?:[\w.-]+/)*[\w.-]+\.(?:{TARGET_EXTENSIONS}))(
 SAMPLES_PER_TARGET = 2
 RULE_KEY_CHARS = 60
 SAMPLES_PER_RULE = 3
-FRICTION_MIN_REFUSALS = 3
 RETRY_WINDOW_CALLS = 3
 RETRY_MIN_SIMILARITY = 0.9
 SIGNATURE_CHARS = 600
@@ -643,21 +641,17 @@ def pluralize(count: int, word: str, /) -> str:
 
 
 def format_friction(transcripts: list[Path], scans: list[Scan], /) -> list[str]:
-    lines: list[str] = []
+    ranked: list[tuple[int, str]] = []
     for path, scan in zip(transcripts, scans):
         counts = Counter(refusal.rule for refusal in scan.refusals)
-        for rule, count in counts.items():
-            if count >= FRICTION_MIN_REFUSALS:
-                lines.append(f"  {path.stem[:ID_CHARS]}: {count} x {rule} in one transcript")
+        ranked.extend((count, f"  {path.stem[:ID_CHARS]}: {count} x {rule} in one transcript") for rule, count in counts.items())
     retried = Counter(refusal.rule for scan in scans for refusal in scan.refusals if refusal.is_retried)
-    lines.extend(f"  {pluralize(count, 'refusal')} of {rule} followed by a near-identical retry" for rule, count in retried.most_common() if count >= FRICTION_MIN_REFUSALS)
+    ranked.extend((count, f"  {pluralize(count, 'refusal')} of {rule} followed by a near-identical retry") for rule, count in retried.items())
     repeated = Counter((agent, missing) for scan in scans for agent, missing, _ in scan.sendbacks)
-    lines.extend(
-        f"  gate friction: agent {agent[:ID_CHARS]} was sent back {count} times for the same missing sections ({missing}); it never saw the report form or could not follow it"
-        for (agent, missing), count in repeated.most_common()
-        if count >= SENDBACK_FRICTION_MIN
-    )
-    return lines[:MAX_LINES_PER_SECTION]
+    ranked.extend((count, f"  gate friction: agent {agent[:ID_CHARS]} was sent back {count} times for the same missing sections ({missing}); it never saw the report form or could not follow it") for (agent, missing), count in repeated.items())
+    ranked.sort(key=lambda item: -item[0])
+
+    return [line for _, line in ranked][:MAX_LINES_PER_SECTION]
 
 
 def format_versions(scans: list[Scan], installed: str, /) -> list[str]:

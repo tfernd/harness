@@ -46,7 +46,7 @@ Steps: 4, 8, 12, 16, 24, 32, 48, 64. Inside a component use 4 to 16; between com
 
 - Give each kind of thing (for example a type of record, a person, a status) one hue, fixed everywhere it appears: same
   chip, dot, row marker and chart colour.
-- At most 5 hues beside the accent, spaced round the wheel, at equal lightness and chroma so none shouts.
+- Hues spaced round the wheel, at equal lightness and chroma so none shouts.
 - Show a hue as a small mark (dot, 3px edge, tinted chip), not a filled block.
 
 ## Shadow

@@ -300,8 +300,8 @@ HOOK_JOBS = {
 LEVELS = (
     Level("stopped", "Stops the call", "never runs", "The call never runs; the agent is told which rule fired and what to do instead.", "stop the call"),
     Level("asks", "Asks you", "waits for your yes", "Claude Code pauses and asks you; your yes runs it.", "ask you first"),
-    Level("sent-back", "Sent back", "report redone", "The report goes back to its agent, naming only the parts that are wrong, up to {send_backs} times.", "send the report back"),
-    Level("turn", "Turn can't end", "until it is fixed", "The main session's turn does not end until it adds what is missing; it gets {max_blocks} tries.", "keep the turn open until it is fixed"),
+    Level("sent-back", "Sent back", "report redone", "The report goes back to its agent, naming only the parts that are wrong, until a re-sent report misses the same parts as the last time.", "send the report back"),
+    Level("turn", "Turn can't end", "until it is fixed", "The main session's turn does not end until it adds what is missing; a reply that changes nothing is let through.", "keep the turn open until it is fixed"),
     Level("reminder", "Reminds the model", "runs, with a note", "The call runs; one line of advice comes back with the result.", "remind the model"),
     Level("advice", "Advice", "read, not checked", "Text the model reads before a kind of work. Nothing checks it was followed; a reviewer catches what slips.", "give the model advice"),
     Level("written", "Written down", "your AGENTS.md", "Your project's own rules in AGENTS.md, written once by /harness:init; they bind as far as the model reads them.", "write the rule into AGENTS.md"),
@@ -592,7 +592,6 @@ def get_facts(root: Path, /) -> Facts:
 
     hooks_folder = root / "hooks"
     turn = hooks_folder / "turn.py"
-    report_gate = hooks_folder / "report_gate.py"
     agents = get_agents(root)
     skills = get_skills(root)
     hooks = get_hooks(root)
@@ -604,9 +603,6 @@ def get_facts(root: Path, /) -> Facts:
         "agents": len(agents),
         "skills": len(skills),
         "hooks": len(scripts),
-        "send_backs": get_constant(report_gate, "MAX_SEND_BACKS", int),
-        "max_blocks": get_constant(turn, "MAX_BLOCKS", int),
-        "min_calls": get_constant(turn, "MIN_CALLS", int),
         "headings": ", ".join(get_constant(turn, "HEADINGS", tuple)),
         "style_hash": get_fingerprint(root / ASSETS[0]),
         "script_hash": get_fingerprint(root / ASSETS[1]),

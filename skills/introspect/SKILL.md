@@ -34,8 +34,8 @@ Judge: sort each item into one class, with its quoted evidence marked READ, DERI
 
 A gap is time with no activity, unknown (the machine may have been off): never call it stuck or slow. An owner's word about a cause ends that finding.
 
-Friction (3 or more refusals of one rule in a transcript, 3 or more near-identical retries, or an agent sent back 4 or
-more times for the same missing sections) means the message did not tell the agent what to change, or, for the send-back,
+Friction (refusals of one rule in a transcript, near-identical retries, or an agent sent back for the same missing
+sections), ranked by count with the largest first, means the message did not tell the agent what to change, or, for the send-back,
 that the agent never saw the report form or could not follow it.
 
 Name each finding's owner: ours (the plugin), the project's, the agent's, or no problem. Report the sorted list, plugin bugs first, and stop. Offer Act; do not start it.

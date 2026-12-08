@@ -32,7 +32,8 @@ from common import (
     get_git_index,
     get_git_subcommand,
     get_inner_segments,
-    get_look_wait_seconds,
+    get_output_size,
+    is_look_unchanged,
     get_pending_or_starting_jobs,
     append_refusal_log,
     get_scratch,
@@ -114,10 +115,6 @@ WAIT_PEEKERS = frozenset({"pgrep", "ps", "pidof"})
 WAIT_NO_OPS = frozenset({"true", ":", "date"})
 WAIT_PRINTERS = frozenset({"echo", "printf"})
 WAIT_STRUCTURE = frozenset({"done", "fi", "esac", "for", "if", "case", "select", "}", ")"})
-WAIT_LONG_SLEEP_SECONDS = 5
-WAIT_LOOK_WINDOW_SECONDS = 300
-SLEEP_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-SLEEP_AMOUNT = re.compile(r"(\d+(?:\.\d+)?)([smhd]?)")
 TASK_OUTPUT_PATH = re.compile(r"/tasks/([A-Za-z0-9_-]+)\.output")
 SPILL_RULE = "spill"
 SPILL_FOLDER = "tool-results"
@@ -212,7 +209,7 @@ MESSAGES = {
 WAIT_MESSAGE = "background job {task_id} of this session is still running and its task notification wakes you when it exits, so a call that only waits spends a turn for nothing. End the turn now with no tool call. To wait on something that is not that job, send the same command with `run_in_background: true`. A job that never exits by itself (a server, a watcher) sends no notice: go on with the work and stop it with TaskStop before reporting."
 WAIT_LOOP_MESSAGE = "a foreground call that waits for a condition is cut by Claude Code's foreground timeout and then sent again, and no job of yours is running that would wake you. Send the same command with `run_in_background: true` and end the turn with no tool call: the task notification wakes you when the condition is met."
 WAIT_FOLLOWED_NOTE = " This call also holds work after the wait: that work goes in its own call once the notification arrives, or send the whole command with `run_in_background: true`."
-WAIT_LOOK_MESSAGE = "you already looked at the output of job {task_id} and it is still running; the next look is allowed in {seconds} s (at {at}). Until then end the turn with no tool call: the task notification wakes you when the job exits, and after it every read is allowed."
+WAIT_LOOK_MESSAGE = "you already looked at the output of job {task_id}, it is still running and its output has not changed since. The next look is allowed once it has grown. Until then end the turn with no tool call: the task notification wakes you when the job exits, and after it every read is allowed."
 PATTERN_REFUSAL = (
     "this unquoted glob, or word starting with `=`, would be expanded by zsh first, and the guard could not quote it safely. "
     "Quote it (`--include='*.py'`), or use `rg -g '*.py'`."
@@ -2304,13 +2301,6 @@ class WaitPiece(NamedTuple):
     is_in_loop: bool
 
 
-def get_sleep_seconds(arguments: list[str], /) -> float:
-
-    amounts = [SLEEP_AMOUNT.fullmatch(argument) for argument in arguments]
-
-    return sum(float(amount.group(1)) * SLEEP_UNIT_SECONDS[amount.group(2) or "s"] for amount in amounts if amount)
-
-
 def get_wait_pieces(segments: list[Segment], /, *, depth: int = 0) -> list[WaitPiece]:
 
     pieces: list[WaitPiece] = []
@@ -2372,9 +2362,8 @@ def is_blocking_wait(pieces: list[WaitPiece], /) -> bool:
     if not pieces:
         return False
     is_pid_tail = any(is_pid_tail_piece(piece) for piece in pieces)
-    is_long_start = pieces[0].name == "sleep" and get_sleep_seconds(pieces[0].arguments) > WAIT_LONG_SLEEP_SECONDS
 
-    return is_pid_tail or is_long_start or has_sleeping_loop(pieces)
+    return is_pid_tail or has_sleeping_loop(pieces)
 
 
 def classify_wait(pieces: list[WaitPiece], /) -> str:
@@ -2392,7 +2381,7 @@ def classify_wait(pieces: list[WaitPiece], /) -> str:
 class WaitVerdict(NamedTuple):
 
     reason: str = ""
-    looked: tuple[str, ...] = ()
+    looked: tuple[tuple[str, str], ...] = ()
 
 
 def get_wait_verdict(event: dict, /) -> WaitVerdict:
@@ -2409,26 +2398,24 @@ def get_wait_verdict(event: dict, /) -> WaitVerdict:
     kind = classify_wait(pieces)
     words = text if is_read else " ".join(word for piece in pieces for word in (piece.name, *piece.arguments))
     named = list(dict.fromkeys(TASK_OUTPUT_PATH.findall(words)))
-    if not kind and not named:
+    has_leading_sleep = bool(pieces) and pieces[0].name == "sleep"
+    if not kind and not named and not has_leading_sleep:
         return WaitVerdict()
     pending = get_pending_or_starting_jobs(event, session, str(event.get("agent_id") or ""))
-    followed = WAIT_FOLLOWED_NOTE if kind == WAIT_FOLLOWED else ""
+    followed = WAIT_FOLLOWED_NOTE if kind == WAIT_FOLLOWED or not kind else ""
     if not pending:
         if kind and is_blocking_wait(pieces):
             return WaitVerdict(WAIT_LOOP_MESSAGE + followed)
 
         return WaitVerdict()
-    if kind:
+    if kind or has_leading_sleep:
         return WaitVerdict(WAIT_MESSAGE.format(task_id=pending[0].task_id) + followed)
-    looked = [job.task_id for job in pending if job.task_id in named]
-    seconds = {task_id: get_look_wait_seconds(session, task_id, WAIT_LOOK_WINDOW_SECONDS) for task_id in looked}
-    waiting = {task_id: left for task_id, left in seconds.items() if left}
-    if waiting:
-        task_id, left = max(waiting.items(), key=lambda item: item[1])
+    outputs = {job.task_id: job.output_path for job in pending if job.task_id in named}
+    unchanged = [task_id for task_id, output_path in outputs.items() if is_look_unchanged(session, task_id, output_path)]
+    if unchanged:
+        return WaitVerdict(WAIT_LOOK_MESSAGE.format(task_id=unchanged[0]))
 
-        return WaitVerdict(WAIT_LOOK_MESSAGE.format(task_id=task_id, seconds=left, at=time.strftime("%H:%M:%S", time.localtime(time.time() + left))))
-
-    return WaitVerdict("", tuple(looked))
+    return WaitVerdict("", tuple((task_id, get_output_size(output_path)) for task_id, output_path in outputs.items()))
 
 
 def judge_wait(event: dict, /) -> WaitVerdict:
@@ -2442,7 +2429,7 @@ def judge_wait(event: dict, /) -> WaitVerdict:
 def commit_looks(event: dict, verdict: WaitVerdict, /) -> None:
 
     try:
-        mark_looked(str(event.get("session_id") or ""), list(verdict.looked))
+        mark_looked(str(event.get("session_id") or ""), dict(verdict.looked))
     except Exception:
         return
 

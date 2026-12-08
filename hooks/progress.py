@@ -17,12 +17,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from common import HANDBACK_TOOL, PLUGIN_PREFIX, data_folder, find_project, get_turns, make_note_output, read_tail, write_atomic
+from common import HANDBACK_TOOL, PLUGIN_PREFIX, data_folder, get_turns, make_note_output, read_tail, write_atomic
 from report_store import get_description, take_notes
 
 STOP_TOOLS = ("TaskStop", "KillShell")
 TAIL_BYTES = 262144
-DEFAULT_PROGRESS_EVERY = 10
 SUMMARY_CHARS = 80
 SHORT_ID_CHARS = 6
 PROGRESS_READ_BYTES = 65536
@@ -46,15 +45,6 @@ def get_agent_path(event: dict, /) -> Path | None:
     path = Path(session).with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
 
     return path if path.is_file() else None
-
-
-def get_progress_every(config: dict, /) -> int:
-
-    every = config.get("progress", {}).get("every", DEFAULT_PROGRESS_EVERY)
-    if isinstance(every, bool) or not isinstance(every, (int, float)) or every < 1:
-        return 0
-
-    return int(every)
 
 
 def get_progress_paths(event: dict, /) -> tuple[Path, Path] | None:
@@ -126,6 +116,22 @@ def get_minutes_since(started: object, /) -> int | None:
         return None
 
     return max(int(elapsed.total_seconds() // SECONDS_PER_MINUTE), 0)
+
+
+def is_repeat_of_last_line(event: dict, summary: str, /) -> bool:
+
+    paths = get_progress_paths(event)
+    if paths is None or not paths[0].is_file():
+        return False
+    for text in reversed(read_tail(paths[0], PROGRESS_READ_BYTES).decode(errors="replace").splitlines()):
+        try:
+            line = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(line, dict) and line.get("agent_id") == event.get("agent_id"):
+            return line.get("tool") == (event.get("tool_name") or "") and line.get("summary") == summary
+
+    return False
 
 
 def write_progress(event: dict, num_turns: int, /) -> None:
@@ -269,17 +275,15 @@ def main() -> int:
         return 0
     if event.get("tool_name") in (HANDBACK_TOOL, *STOP_TOOLS):
         return 0
-    _, config = find_project(event.get("cwd") or os.getcwd())
-    every = get_progress_every(config)
     path = get_agent_path(event)
-    if path is None or not every:
+    if path is None:
         return 0
     turns = count_turns(path, str(event.get("agent_id")))
     call_id = event.get("tool_use_id")
     is_written = not call_id or any(call.get("id") == call_id for call in turns.last)
     num_turns = turns.count + (not is_written)
     is_first = not call_id or not is_written or turns.last[0].get("id") == call_id
-    if num_turns % every == 0 and is_first:
+    if is_first and not is_repeat_of_last_line(event, get_input_summary(event.get("tool_input"))):
         write_progress(event, num_turns)
         limit = get_brief_limit(path)
         minutes = get_minutes_since(get_start_time(event)) if limit else None

@@ -23,7 +23,6 @@ from shell import Segment, Word, get_segments
 USER_CONFIG_VARIABLE = "HARNESS_CONFIG"
 DEFAULTS: dict = {
     "guard": {"ask_packages": True, "ask_cloud": True, "ask_installers": True, "tool_delay_days": 7},
-    "progress": {"every": 10},
     "tests_kept": {"enabled": True},
     "lint": {"rules": ["split", "untyped", "tensor", "tolerance"]},
     "skill_gate": {
@@ -769,17 +768,24 @@ def read_looks(session: str, /) -> dict:
     return looks if isinstance(looks, dict) else {}
 
 
-def get_look_wait_seconds(session: str, task_id: str, window_seconds: int, /) -> int:
+def get_output_size(output_path: str, /) -> str:
+
+    try:
+        return str(os.stat(output_path).st_size)
+    except OSError:
+        return ""
+
+
+def is_look_unchanged(session: str, task_id: str, output_path: str, /) -> bool:
 
     last = read_looks(session).get(task_id)
-    if not isinstance(last, (int, float)):
-        return 0
+    size = get_output_size(output_path) if output_path else ""
 
-    return max(0, int(last + window_seconds - time.time()) + 1)
+    return isinstance(last, str) and bool(last) and last == size
 
 
-def mark_looked(session: str, task_ids: list[str], /) -> None:
+def mark_looked(session: str, sizes: dict[str, str], /) -> None:
 
     looks = read_looks(session)
-    looks.update({task_id: time.time() for task_id in task_ids})
+    looks.update(sizes)
     write_atomic(get_jobs_path(session, "looks"), json.dumps(looks))

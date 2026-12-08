@@ -25,7 +25,6 @@ REQUIRED = ("Answer", "Not proven", "Verdict")
 ANSWER_HEADING = re.compile(r"^## Answer\s*$", re.M)
 SECTION_HEADING = re.compile(rf"^## ({'|'.join(ORDER)})\s*$", re.M)
 REPORT_TITLE = re.compile(r"^# Report: [^,\n]*, *(.+?)\s*$", re.M)
-MAX_SEND_BACKS = 3
 REPORT_WAIT_S = 3
 REPORT_POLL_S = 0.25
 
@@ -157,17 +156,17 @@ def get_send_backs_path(event: dict, /) -> Path:
     return folder / f"{event.get('agent_id') or 'unknown'}.count"
 
 
-def read_count(path: Path, /) -> int:
+def get_last_missed(event: dict, /) -> str:
 
     try:
-        return int(path.read_text())
-    except (OSError, ValueError):
-        return 0
+        return get_send_backs_path(event).read_text()
+    except OSError:
+        return ""
 
 
-def get_send_backs(event: dict, /) -> int:
+def get_missed(problems: list[Problem], /) -> str:
 
-    return read_count(get_send_backs_path(event))
+    return ",".join(sorted({problem.section for problem in problems}))
 
 
 def get_kept_path(event: dict, /) -> Path:
@@ -175,10 +174,10 @@ def get_kept_path(event: dict, /) -> Path:
     return get_send_backs_path(event).with_suffix(".report")
 
 
-def get_kept(event: dict, tries: int, /) -> Kept | None:
+def get_kept(event: dict, last_missed: str, /) -> Kept | None:
 
     path = get_kept_path(event)
-    if not tries or not path.exists():
+    if not last_missed or not path.exists():
         return None
     try:
         data = json.loads(path.read_text())
@@ -262,13 +261,11 @@ def check_handback(event: dict, /) -> int:
     report = (event.get("tool_input") or {}).get("message")
     if not event.get("agent_id") or not is_judged(event) or not isinstance(report, str):
         return 0
-    if get_send_backs(event) >= MAX_SEND_BACKS:
-        return accept_handback(event, report)
     report = sort_sections(report)
     problems = check_report(report)
-    if not problems:
+    if not problems or get_missed(problems) == get_last_missed(event):
         return accept_handback(event, report)
-    write_atomic(get_send_backs_path(event), str(get_send_backs(event) + 1))
+    write_atomic(get_send_backs_path(event), get_missed(problems))
     print(make_send_back(problems, is_handback=True), file=sys.stderr)
 
     return 2
@@ -300,8 +297,8 @@ def main() -> int:
         return 0
     name = (event.get("agent_type") or "").removeprefix(PLUGIN_PREFIX)
     path = event.get("agent_transcript_path") or ""
-    tries = get_send_backs(event)
-    kept = get_kept(event, tries)
+    last_missed = get_last_missed(event)
+    kept = get_kept(event, last_missed)
     blocks = wait_for_report(event, path, kept) if os.path.isfile(path) else []
     sent = get_report(event, blocks, is_resend=kept is not None)
     report = merge_reports(kept.merged, sent) if kept and sent else (kept.merged if kept else sent)
@@ -317,14 +314,14 @@ def main() -> int:
         return 0
     listed = "; ".join(problem.text for problem in problems)
     has_ended = bool(blocks) and blocks[-1].get("name") == HANDBACK_TOOL or (os.path.isfile(path) and not sent)
-    if has_ended or tries >= MAX_SEND_BACKS:
+    if has_ended or get_missed(problems) == last_missed:
         finish(event)
-        cause = "and it has already ended" if has_ended else f"after {tries} send-backs"
+        cause = "and it has already ended" if has_ended else "after a send-back that missed the same sections"
         message = f"Sub-agent {name} stopped with a bad report {cause}: {listed}"
         saved = accept_stop(event, report)
         print(json.dumps({"systemMessage": "\n".join(filter(None, [message, saved.get("systemMessage", "")]))}))
         return 0
-    write_atomic(get_send_backs_path(event), str(tries + 1))
+    write_atomic(get_send_backs_path(event), get_missed(problems))
     write_atomic(get_kept_path(event), json.dumps({"raw": sent, "merged": report}))
     print(json.dumps({"decision": "block", "reason": make_send_back(problems)}))
 

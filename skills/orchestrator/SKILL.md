@@ -120,8 +120,8 @@ Feedback in the same turn and act on them then; nothing waits for later. A hook 
 - Build first, check later. Units are accepted on their diff and report, with no gate per unit. A checkpoint comes after
   a batch of units, or at the end of the plan's build phase, never after each unit.
 - At a checkpoint the main session runs the project's full check once, in the background, fixes the failures itself in
-  one pass (or briefs one worker per disjoint file set when they are many), then runs the check once more. A third run
-  is the limit; past it, report to the owner. After a review fix, compare the test count and the deleted files with
+  one pass (or briefs one worker per disjoint file set when they are many), then runs the check once more. When the
+  check fails again with no new fact, report to the owner. After a review fix, compare the test count and the deleted files with
   the baseline: a drop stops the round until it is explained.
 - Commit proposals (`harness:git`) come at the checkpoint, once the check passes, not after each unit.
 - Then act on the reports and write the resume file (`references/resume.md`), and take the plan's next unit. End the

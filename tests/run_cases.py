@@ -1059,8 +1059,10 @@ REUSED_PID_JOB = ((JOBS_FILE, f"x\t{TASK_OUTPUT}\t\t@PID@\t1\n"),)
 MALFORMED_THEN_JOB = ((JOBS_FILE, f"garbage\nx\t{TASK_OUTPUT}\t\tnot-a-pid\t1\nx\t{TASK_OUTPUT}\t\t@PID@\t@START@\n"),)
 MALFORMED_JOB = ((JOBS_FILE, f"garbage\nx\t{TASK_OUTPUT}\t\tnot-a-pid\t1\n"),)
 LOOKS_LIST = ((LOOKS_FILE, "[]"),)
-LOOKED_NOW = ((LOOKS_FILE, '{"x": 99999999999}'),)
-LOOKED_LONG_AGO = ((LOOKS_FILE, '{"x": 1}'),)
+TASK_OUTPUT_FILE = (TASK_HOLD, "abc")
+LOOKED_NOW = ((LOOKS_FILE, '{"x": "3"}'), TASK_OUTPUT_FILE)
+LOOKED_BEFORE_GROWTH = ((LOOKS_FILE, '{"x": "1"}'), TASK_OUTPUT_FILE)
+LOOKED_BY_CLOCK = ((LOOKS_FILE, '{"x": 99999999999}'), TASK_OUTPUT_FILE)
 FOREGROUND_META = (("s/subagents/agent-agent-case1.meta.json", '{"requestShape": "foreground"}'),)
 BACKGROUND_META = (("s/subagents/agent-agent-case1.meta.json", '{"requestShape": "background"}'),)
 WORKFLOW_META = (("s/subagents/workflows/wf_a6f5e547-63c/agent-agent-case1.meta.json", '{"requestShape": "foreground", "inWorkflowRun": true}'),)
@@ -1101,8 +1103,8 @@ def recorded(name: str, response: dict, /, *, wrote: str = "", not_wrote: str = 
     return Case(name, ("turn.py", "add"), call, False, config={}, holds=holds, wrote=(JOBS_FILE, wrote) if wrote else None, not_wrote=(JOBS_FILE, not_wrote) if not_wrote else None)
 
 
-REFUSED_WAITS = ("echo waiting", "echo stop; true", "true", ":", "date", "sleep 30", "sleep 2m", "sleep 3", "sleep 1; sleep 1", "wait", "wait 3", "pgrep -x node", "pgrep -x node && echo up || echo down", "ps -p 4242 -o etime=", "date '+%H:%M'; ps -o etime= -p 4242", "until [ -f done ]; do sleep 5; done", "until curl -sf http://localhost:5173; do sleep 1; done", "while pgrep -x node; do sleep 2; done", "while true; do python3 poll.py; sleep 60; done", "timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'", "timeout 5 tail --pid=4242 -f /dev/null", "tail --pid 4242 -f /dev/null; git status", "sleep 60; git status", "sleep 6; python3 run.py", "until [ -f done ]; do sleep 5; done; python3 run.py", "until [ -f done ]; do sleep 5; done; tail -n 5 out.log", "cd sub; timeout 590 sh -c 'until grep -q exit out.log; do sleep 3; done'; cat out.log", "while [ ! -f done ]; do sleep 2; done; echo ok", "sleep 1m && cat out.log",)
-PASSED_NEAR_MISSES = ("pkill -x x; sleep 1; python3 run.py", "pgrep node && pkill -x node", "sleep 3; git status", "sleep 5; python3 run.py", "ls", "echo hi > notes.txt", 'echo "$(curl -s localhost:80)"', "echo $HOME", "git status && echo ok", "python3 run.py", "ps aux | rg node", "for i in 1 2 3; do curl -sf http://localhost:5173; sleep 1; done", "while read line; do sleep 1; echo $line; done < list.txt", "while IFS= read -r line; do sleep 0.2; done < list.txt", "while read line; do echo $line; done < list.txt", "for i in 1 2; do sleep 1; done; python3 run.py", "tail -n 5 out.log", "sleep 0.5 && python3 run.py", "make test; echo done",)
+REFUSED_WAITS = ("echo waiting", "echo stop; true", "true", ":", "date", "sleep 30", "sleep 2m", "sleep 3", "sleep 1; sleep 1", "wait", "wait 3", "pgrep -x node", "pgrep -x node && echo up || echo down", "ps -p 4242 -o etime=", "date '+%H:%M'; ps -o etime= -p 4242", "until [ -f done ]; do sleep 5; done", "until curl -sf http://localhost:5173; do sleep 1; done", "while pgrep -x node; do sleep 2; done", "while true; do python3 poll.py; sleep 60; done", "timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'", "timeout 5 tail --pid=4242 -f /dev/null", "tail --pid 4242 -f /dev/null; git status", "sleep 60; git status", "sleep 6; python3 run.py", "sleep 3; git status", "sleep 5; python3 run.py", "sleep 0.5 && python3 run.py", "until [ -f done ]; do sleep 5; done; python3 run.py", "until [ -f done ]; do sleep 5; done; tail -n 5 out.log", "cd sub; timeout 590 sh -c 'until grep -q exit out.log; do sleep 3; done'; cat out.log", "while [ ! -f done ]; do sleep 2; done; echo ok", "sleep 1m && cat out.log",)
+PASSED_NEAR_MISSES = ("pkill -x x; sleep 1; python3 run.py", "pgrep node && pkill -x node", "ls", "echo hi > notes.txt", 'echo "$(curl -s localhost:80)"', "echo $HOME", "git status && echo ok", "python3 run.py", "ps aux | rg node", "for i in 1 2 3; do curl -sf http://localhost:5173; sleep 1; done", "while read line; do sleep 1; echo $line; done < list.txt", "while IFS= read -r line; do sleep 0.2; done < list.txt", "while read line; do echo $line; done < list.txt", "for i in 1 2; do sleep 1; done; python3 run.py", "tail -n 5 out.log", "make test; echo done",)
 WAIT_CASES = (
     *(waits(f"wait: {command!r} is refused while a job runs", command, True, "(rule: wait): ") for command in REFUSED_WAITS),
     *(waits(f"wait: {command!r} passes while a job runs", command, False) for command in PASSED_NEAR_MISSES),
@@ -1116,7 +1118,7 @@ WAIT_CASES = (
     waits("wait: a wait with no job recorded passes", "echo waiting", False, files=(), holds=()),
     waits("wait: a recorded job that no process holds passes", "echo waiting", False, holds=()),
     waits("wait: a recorded job that has exited passes a short sleep", "sleep 3", False, holds=()),
-    waits("wait: a recorded job that has exited leaves a long sleep refused", "sleep 30", True, "run_in_background: true", holds=()),
+    waits("wait: a recorded job that has exited leaves a sleep to pass", "sleep 30", False, holds=()),
     waits("wait: a background sub-agent with no job of its own is refused for a foreground wait loop", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", True, "no job of yours is running", files=(*NO_JOB, *BACKGROUND_META), event=FOREGROUND_EVENT),
     waits("wait: the main session with no job is refused for a foreground wait loop", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", True, "(rule: wait): ", files=NO_JOB),
     waits("wait: a wait loop followed by work with no job says to put the work in its own call", "until [ -f done ]; do sleep 5; done; cat done", True, "its own call", files=NO_JOB),
@@ -1139,19 +1141,21 @@ WAIT_CASES = (
     waits("wait: a sub-agent with a broken meta file is refused for its own job", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, ("s/subagents/agent-agent-case1.meta.json", "{bad")), event=FOREGROUND_EVENT),
     waits("wait: the main session is refused though a foreground meta file exists", "echo waiting", True, "(rule: wait): ", files=(*MAIN_JOB, *FOREGROUND_META), event={"transcript_path": "project/s.jsonl"}),
     read_output("wait: the first look at a running job's output passes", False, wrote=(LOOKS_FILE, '"x"')),
-    read_output("wait: a second look inside the window is refused", True, "next look is allowed in", files=(*MAIN_JOB, *LOOKED_NOW)),
+    read_output("wait: a second look at unchanged output is refused", True, "its output has not changed since", files=(*MAIN_JOB, *LOOKED_NOW)),
     read_output("wait: the refusal names the rule and the job", True, "(rule: wait): you already looked at the output of job x", files=(*MAIN_JOB, *LOOKED_NOW)),
-    read_output("wait: a look older than five minutes passes", False, files=(*MAIN_JOB, *LOOKED_LONG_AGO)),
+    read_output("wait: a look before the output grew passes", False, files=(*MAIN_JOB, *LOOKED_BEFORE_GROWTH)),
+    read_output("wait: a look recorded as a time passes", False, files=(*MAIN_JOB, *LOOKED_BY_CLOCK)),
+    read_output("wait: a second look at a job whose output cannot be sized passes", False, files=(*MAIN_JOB, (LOOKS_FILE, '{"x": "3"}'))),
     read_output("wait: a read after the job exited passes", False, files=(*MAIN_JOB, *LOOKED_NOW), holds=()),
     read_output("wait: a read with no /proc passes", False, files=(*MAIN_JOB, *LOOKED_NOW), env=NO_PROC),
     waiting("wait: a read of another file passes", {"file_path": ROOT + "/project/a.py"}, False, tool="Read", files=(*MAIN_JOB, *LOOKED_NOW)),
     waiting("wait: a read of a job that is not recorded passes", {"file_path": ROOT + "/project/tasks/y.output"}, False, tool="Read", files=(*MAIN_JOB, *LOOKED_NOW)),
     waits(f"wait: a cat of the output the first time passes", f"cat {TASK_OUTPUT}", False),
-    waits(f"wait: a cat of the output inside the window is refused", f"cat {TASK_OUTPUT}", True, "next look is allowed in", files=(*MAIN_JOB, *LOOKED_NOW)),
-    waits(f"wait: a tail of the output inside the window is refused", f"tail -n 5 {TASK_OUTPUT}", True, "(rule: wait): ", files=(*MAIN_JOB, *LOOKED_NOW)),
+    waits(f"wait: a cat of unchanged output is refused", f"cat {TASK_OUTPUT}", True, "its output has not changed since", files=(*MAIN_JOB, *LOOKED_NOW)),
+    waits(f"wait: a tail of unchanged output is refused", f"tail -n 5 {TASK_OUTPUT}", True, "(rule: wait): ", files=(*MAIN_JOB, *LOOKED_NOW)),
     waits(f"wait: a cat of the output after the job exited passes", f"cat {TASK_OUTPUT}", False, files=(*MAIN_JOB, *LOOKED_NOW), holds=()),
-    waits(f"wait: a backgrounded cat of the output inside the window passes", f"cat {TASK_OUTPUT}", False, files=(*MAIN_JOB, *LOOKED_NOW), event={"tool_input": {"command": f"cat {TASK_OUTPUT}", "run_in_background": True}}),
-    Case("wait: the second look is refused after the first one was let through", ("guard.py",), {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": TASK_OUTPUT}}, True, "next look is allowed in", STRICT, files=MAIN_JOB, holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": TASK_OUTPUT}}),)),
+    waits(f"wait: a backgrounded cat of unchanged output passes", f"cat {TASK_OUTPUT}", False, files=(*MAIN_JOB, *LOOKED_NOW), event={"tool_input": {"command": f"cat {TASK_OUTPUT}", "run_in_background": True}}),
+    Case("wait: the second look is refused after the first one was let through", ("guard.py",), {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": TASK_OUTPUT}}, True, "its output has not changed since", STRICT, files=(*MAIN_JOB, TASK_OUTPUT_FILE), holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": TASK_OUTPUT}}),)),
     waits("wait: a refusal of a wait followed by work says to put the work in its own call", "sleep 60; git status", True, "its own call"),
     waits("wait: a refusal of a sleeping loop followed by work says to put the work in its own call", "until [ -f done ]; do sleep 5; done; tail out.log", True, "its own call"),
     waits("wait: a refusal of a bare wait does not talk of work after it", "echo waiting", True, lacks="its own call"),
@@ -1170,8 +1174,8 @@ WAIT_CASES = (
     waits("wait: a jobs file with only malformed lines passes", "echo waiting", False, files=MALFORMED_JOB),
     read_output("wait: a looks file holding a list passes", False, files=(*MAIN_JOB, *LOOKS_LIST)),
     waits("wait: a looks file holding a list does not stop the later rules", f"cat {TASK_OUTPUT}; rm x.txt", True, "Agents delete nothing", files=(*MAIN_JOB, *LOOKS_LIST)),
-    Case("wait: a look refused by another rule does not use up the window", ("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}, False, config=STRICT, files=MAIN_JOB, holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}; rm x.txt"}}),)),
-    Case("wait: a look let through uses up the window", ("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}, True, "next look is allowed in", STRICT, files=MAIN_JOB, holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}),)),
+    Case("wait: a look refused by another rule is not remembered", ("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}, False, config=STRICT, files=MAIN_JOB, holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}; rm x.txt"}}),)),
+    Case("wait: a look let through is remembered with the output size", ("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}, True, "its output has not changed since", STRICT, files=(*MAIN_JOB, TASK_OUTPUT_FILE), holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}),)),
     recorded("wait: a background start with no process holding its output is not recorded", {"backgroundTaskId": "x"}, not_wrote="x\t", holds=()),
     recorded("wait: a record keeps the pid and the start time of the holder", {"backgroundTaskId": "x"}, wrote="\t"),
     Case("wait: a second record is appended and the first stays", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": "sleep 30", "run_in_background": True}, "tool_response": {"backgroundTaskId": "y"}, "scratchpad_dir": ROOT + "/project/scratchpad"}, False, config={}, files=MAIN_JOB, holds=(TASK_HOLD, "tasks/y.output"), wrote=(JOBS_FILE, "x\t")),
@@ -1427,12 +1431,12 @@ GATE_CASES = (
     gate("no project file leaves a repo's own agent alone", stop_event("no headings", agent_type="builder"), False, config=None),
     gate("a project file leaves a repo's own agent alone", stop_event("no headings", agent_type="builder"), False),
     gate(
-        "a second send-back still blocks",
+        "a send-back missing other sections than the last still blocks",
         stop_event(BAD_REPORT),
         True,
         "missing: Not proven",
-        files=(("data/send-backs/a1.count", "1"),),
-        wrote=("data/send-backs/a1.count", "2"),
+        files=(("data/send-backs/a1.count", "Verdict"),),
+        wrote=("data/send-backs/a1.count", "Not proven"),
     ),
     gate(
         "a report in a handback call is read from the transcript",
@@ -1480,8 +1484,8 @@ GATE_CASES = (
     ),
     handback("a bad handback is refused and asks for the whole report", make_report(skip="Not proven"), True, "with the whole report"),
     handback("a good handback runs", make_report(), False),
-    handback("a refused handback counts a send-back", make_report(skip="Not proven"), True, wrote=(SEND_BACK_COUNT, "1")),
-    handback("a handback after three send-backs runs", make_report(skip="Not proven"), False, files=((SEND_BACK_COUNT, "3"),)),
+    handback("a refused handback counts a send-back", make_report(skip="Not proven"), True, wrote=(SEND_BACK_COUNT, "Not proven")),
+    handback("a handback missing the same sections as the last send-back runs", make_report(skip="Not proven"), False, files=((SEND_BACK_COUNT, "Not proven"),)),
     handback("a repo's own agent is not judged where the repo has no file", make_report(skip="Not proven"), False, config=None, agent_type="custom"),
     handback("a built-in helper's handback is never refused", make_report(skip="Not proven"), False, agent_type="Explore"),
     handback("a handback with no message is let go", "", False, event_input={}),
@@ -1489,7 +1493,7 @@ GATE_CASES = (
     handback("a saved handback carries the path line in updatedInput", make_report(), False, '"updatedInput": {"message": "## Answer', files=(SAVED_META,)),
     handback("a saved handback also leaves a note for the main session", make_report(), False, files=(SAVED_META,), wrote=("data/saved/case-session.notes", "Saved report: ")),
     handback("a sent-back handback is not saved", make_report(skip="Not proven"), True, lacks="Saved report", files=(SAVED_META,), not_wrote=(SAVED_REPORT, "##")),
-    handback("a handback accepted after the send-backs is saved", make_report(skip="Not proven"), False, "Saved report: ", files=((SEND_BACK_COUNT, "3"), SAVED_META), wrote=(SAVED_REPORT, "## Verdict")),
+    handback("a handback accepted after a repeated send-back is saved", make_report(skip="Not proven"), False, "Saved report: ", files=((SEND_BACK_COUNT, "Not proven"), SAVED_META), wrote=(SAVED_REPORT, "## Verdict")),
     handback("a taken report name gets a suffix", make_report(), False, "fix-the-gate-2.md", files=(SAVED_META,), git=(TAKE_NAMES,), wrote=("state/harness/project/reports/*-worker-fix-the-gate-2.md", "## Verdict")),
     handback("a taken report name is not overwritten", make_report(), False, files=(SAVED_META,), git=(TAKE_NAMES,), wrote=(SAVED_REPORT, "earlier")),
     handback("a handback with no description is named by the agent id", make_report(), False, "-worker-a1.md"),
@@ -1551,12 +1555,12 @@ GATE_CASES = (
 
 GATE_SAVE_CASES = (
     gate("a passing stop is saved", stop_event(make_report()), False, "Saved report: ", wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
-    gate("a bad stop that is not sent back again is saved", stop_event(make_report(skip="Not proven")), False, "Saved report: ", files=((SEND_BACK_COUNT, "3"),), wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
+    gate("a bad stop that is not sent back again is saved", stop_event(make_report(skip="Not proven")), False, "Saved report: ", files=((SEND_BACK_COUNT, "Not proven"),), wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
     gate("a different well-formed stop after a handback is saved as a followup", stop_event(answer_report("Closing chatter.")), False, "Saved report: ", before=((("report_gate.py", "handback"), handback_event(make_report())),), wrote=("state/harness/project/reports/*-worker-a1-followup.md", "Closing chatter.")),
     gate("a stop repeating an earlier report after an edited handback saves nothing more", stop_event(make_report()), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())), (("report_gate.py", "handback"), handback_event(answer_report("Second change.")))), not_wrote=("state/harness/project/reports/*-worker-a1-followup-2.md", "##")),
     gate("a stop repeating the handback saves nothing", stop_event(make_report()), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
     gate("a stop repeating the handback with the saved line and trailing blanks saves nothing", stop_event(make_report() + "\n\nSaved report: /x/y.md\n\n"), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
-    gate("a bad stop at the send-back limit adds no followup once a report is saved", stop_event(make_report(skip="Not proven")), False, lacks="Saved report: ", files=((SEND_BACK_COUNT, "3"),), before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
+    gate("a bad stop that repeats the last send-back adds no followup once a report is saved", stop_event(make_report(skip="Not proven")), False, lacks="Saved report: ", files=((SEND_BACK_COUNT, "Not proven"),), before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
     gate("a stop that is sent back is not saved", stop_event(make_report(skip="Not proven")), True, not_wrote=("state/harness/project/reports/*-worker-a1.md", "##")),
     Case("the main session's next call is told where the stop's report is saved", ("progress.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {}}, False, config={}, context="Saved report: ", before=((("report_gate.py",), stop_event(make_report())),)),
 )
@@ -1569,6 +1573,13 @@ VERDICT_ONLY = "## Verdict\ndone: the unit is complete"
 
 def resend(name: str, first: str, second: str, blocks: bool, text: str = "", /, **options: object) -> Case:
 
+    kept = json.dumps({"raw": first, "merged": first})
+
+    return gate(name, stop_event(second), blocks, text, files=(("data/send-backs/a1.count", "Answer"), ("data/send-backs/a1.report", kept)), **options)
+
+
+def resend_same(name: str, first: str, second: str, blocks: bool, text: str = "", /, **options: object) -> Case:
+
     return gate(name, stop_event(second), blocks, text, before=((("report_gate.py",), stop_event(first)),), **options)
 
 
@@ -1580,6 +1591,7 @@ RESEND_CASES = (
     gate("a send-back asks for the sections only", stop_event(BARE_REPORT), True, "Send again only these sections", lacks="Send the WHOLE"),
     gate("a stray section is named as one to leave out", stop_event(make_report() + STRAY), True, "- Note: not a section of the form: Note (leave it out)"),
     resend("a whole new report still works", BARE_REPORT, make_report(), False),
+    resend_same("a resend that misses the same sections as the send-back is accepted with a note", BARE_REPORT, VERDICT_ONLY, False, "after a send-back that missed the same sections"),
     resend("a still wrong resend goes back again", BARE_REPORT, VERDICT_ONLY, True, "- Not proven: missing: Not proven", lacks="- Answer"),
     resend("a resend of one section does not name the others", BARE_REPORT, VERDICT_ONLY, True, lacks="Verdict:"),
     resend("a resend with a bad section next to a good one names the bad one only", BARE_REPORT, FIX_NOT_PROVEN + "\n## Bogus\nx", True, "- Bogus:", lacks="- Not proven"),
@@ -1697,6 +1709,7 @@ BLOCKS_FILE = f"data/turns/{SESSION}.blocks"
 CALLS_FILE = f"data/turns/{SESSION}.calls"
 DEFERRED_FILE = f"data/turns/{SESSION}.deferred"
 CARRIED_FILE = f"data/turns/{SESSION}.carried"
+SAME_HOLD = 'the turn ran agents or changed files, so the closing message needs the job status, as "## NAME" lines: Verdict; Done; Needs you; Next; open it with one picture (harness:visuals)'
 TURN_CASES = (
     turn("the status is read from the transcript when the event has none", "", False, calls=BUSY_CALLS, transcript=(assistant({"type": "text", "text": FULL_STATUS}),)),
     turn("a plain question after a turn that left agents running needs no status", "Plain answer.", False, lacks="Verdict", files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
@@ -1725,8 +1738,8 @@ TURN_CASES = (
     turn("a wake turn with carried agent calls and a coloured status passes", FULL_STATUS, False, lacks="picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
     turn("the picture hold carries the visuals skill's own text", STATUS_HEADINGS, True, "The session still writes its full text", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
     turn("a deferred turn with carried agent calls is not held for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1"), files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("a soft check alone gives a note and no hold", FULL_STATUS, False, "Note, the turn is not held", calls=["Agent\tAudit the parser", "Edit", "Edit"], lacks="decision", wrote=(BLOCKS_FILE, "0")),
-    turn("a soft check alone ends the turn as passed", FULL_STATUS, False, calls=["Agent\tAudit the parser", "Edit", "Edit"], files=((BLOCKS_FILE, "2"),), not_wrote=(CALLS_FILE, "Agent"), wrote=(BLOCKS_FILE, "0")),
+    turn("a soft check alone gives a note and no hold", FULL_STATUS, False, "Note, the turn is not held", calls=["Agent\tAudit the parser", "Edit", "Edit"], lacks="decision"),
+    turn("a soft check alone ends the turn as passed", FULL_STATUS, False, calls=["Agent\tAudit the parser", "Edit", "Edit"], files=((BLOCKS_FILE, "an older check"),), not_wrote=(CALLS_FILE, "Agent")),
     turn("a soft check beside a hard one holds the turn for the hard one", "Done.", True, "note, does not hold the turn", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
     turn("an Agents section naming each agent passes", f"{FULL_STATUS}\n## Agents\n- audit the parser: done, problems none", False, calls=["Agent\tAudit the parser", "Edit", "Edit"]),
     turn("an agent named outside the Agents section gets a note", f"{FULL_STATUS}\n## Agents\n- other\n## Notes\naudit the parser", False, "Missing", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
@@ -1781,32 +1794,16 @@ TURN_CASES = (
     turn("a foreground agent never runs on", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=launch("t1", is_background=False)),
     turn("no agent and no status is refused", PROGRESS, True, "Needs you", calls=BUSY_CALLS),
     turn("the full status with no agent is allowed", FULL_STATUS, False, calls=BUSY_CALLS),
-    turn("two calls need no status", PROGRESS, False, calls=["Edit", "Edit"]),
+    turn("calls that change nothing need no status", PROGRESS, False, calls=["Read", "Grep", "Bash"]),
     turn("the Stop hook ignores a heading in a fence", f"```\n{FULL_STATUS}\n```", True, "Verdict", calls=BUSY_CALLS),
-    turn("a project's min_calls is read", PROGRESS, False, calls=BUSY_CALLS, config={"stop": {"min_calls": 5}}),
     turn("no project file still asks for the closing status", PROGRESS, True, "job status", calls=BUSY_CALLS, config=None),
-    turn("an empty blocks file counts as zero", PROGRESS, True, "Verdict", calls=BUSY_CALLS, files=((BLOCKS_FILE, ""),), lacks="let the call run", wrote=(BLOCKS_FILE, "1")),
-    turn(
-        "the third block is the last",
-        PROGRESS,
-        True,
-        "Verdict",
-        calls=BUSY_CALLS,
-        files=((BLOCKS_FILE, "2"),),
-        wrote=(BLOCKS_FILE, "3"),
-    ),
-    turn(
-        "past the last block the turn ends with a warning",
-        PROGRESS,
-        False,
-        "open checks",
-        calls=BUSY_CALLS,
-        files=((BLOCKS_FILE, "3"),),
-    ),
+    turn("an empty blocks file counts as zero", PROGRESS, True, "Verdict", calls=BUSY_CALLS, files=((BLOCKS_FILE, ""),), lacks="let the call run", wrote=(BLOCKS_FILE, "needs the job status")),
+    turn("a reply that leaves other checks open than the last hold is held again", PROGRESS, True, "Verdict", calls=BUSY_CALLS, files=((BLOCKS_FILE, "an older check"),), wrote=(BLOCKS_FILE, "needs the job status")),
+    turn("a reply that leaves the same checks open as the last hold is let through", PROGRESS, False, "same checks open", calls=BUSY_CALLS, files=((BLOCKS_FILE, SAME_HOLD),)),
     turn("a project's headings replace the status", "🟢 ok\n## Result\nall of it", False, calls=BUSY_CALLS, config={"stop": {"headings": ["Result"]}}),
     turn("a project's missing heading is named", PROGRESS, True, "Result", calls=BUSY_CALLS, config={"stop": {"headings": ["Result"]}}),
     turn("a stopped agent is finished", PROGRESS, True, "Verdict", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "stopped"))),
-    turn("a pass resets the blocks", PROGRESS, False, files=((BLOCKS_FILE, "2"),), wrote=(BLOCKS_FILE, "0")),
+    turn("a pass resets the blocks", PROGRESS, False, files=((BLOCKS_FILE, "an older check"),), not_wrote=(BLOCKS_FILE, "an older check")),
     turn("a background Agent with no result yet is running", PROGRESS, False, calls=BUSY_CALLS, transcript=(launch("t1")[0],)),
     turn(
         "a background Bash is no running agent",
@@ -1847,9 +1844,8 @@ TURN_CASES = (
         calls=BUSY_CALLS,
         transcript=(*launch("t1"), both_notify()),
     ),
-    turn("the hold says how many holds remain", PROGRESS, True, "This is hold 1 of 3; 2 more after it", calls=BUSY_CALLS),
-    turn("the last hold says the next stop is let through", PROGRESS, True, "last hold (3 of 3)", calls=BUSY_CALLS, files=((BLOCKS_FILE, "2"),)),
-    turn("the fall-through note says the turn was let through", PROGRESS, False, "let through after 3 holds", calls=BUSY_CALLS, files=((BLOCKS_FILE, "3"),)),
+    turn("the hold says a reply that changes nothing is let through", PROGRESS, True, "A reply that leaves the same checks open is let through", calls=BUSY_CALLS),
+    turn("the fall-through note says the turn was let through with the same checks", PROGRESS, False, "let through with the same checks open", calls=BUSY_CALLS, files=((BLOCKS_FILE, SAME_HOLD),)),
     Case("a wake that delivers the last agent's result gets the picture and headings guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="the closing status opens with one picture", context_lacks="zzz-none"),
     Case("a wake that names the headings in its guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="## Verdict; ## Done; ## Needs you; ## Next"),
     Case("a wake with another agent still running gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("b9", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
@@ -1912,13 +1908,13 @@ TURN_CASES = (
         not_wrote=(CARRIED_FILE, "Edit"),
     ),
     Case(
-        "reset still zeroes the blocks when a status is due",
+        "reset still clears the last hold when a status is due",
         ("turn.py", "reset"),
         {"session_id": SESSION},
         False,
         config={},
-        files=((DEFERRED_FILE, "1"), (BLOCKS_FILE, "3")),
-        wrote=(BLOCKS_FILE, "0"),
+        files=((DEFERRED_FILE, "1"), (BLOCKS_FILE, "an older check")),
+        not_wrote=(BLOCKS_FILE, "an older check"),
     ),
     Case(
         "add counts with no project file",
@@ -2144,13 +2140,13 @@ PARALLEL_TURNS = "".join(json.dumps({"type": "assistant", "timestamp": NEW, "mes
 PARALLEL_LAST = "".join(json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": "m9", "content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {}}]}}) + "\n" for call in ("t9a", "t9b"))
 PARALLEL_FILES = (("s/subagents/agent-a1.jsonl", json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "Goal: x"}}) + "\n" + PARALLEL_TURNS + PARALLEL_LAST),)
 PROGRESS_CASES = (
-    agent_progress("progress: a line is written at the 10th turn", 10, wrote='"calls": 10'),
-    agent_progress("progress: no line at the 9th turn", 9, not_wrote='"calls"'),
-    agent_progress("progress: the interval comes from the config", 5, wrote='"calls": 5', config={"progress": {"every": 5}}),
-    agent_progress("progress: every 0 turns it off", 10, not_wrote='"calls"', config={"progress": {"every": 0}}),
+    agent_progress("progress: a line is written at the first call of an agent", 10, wrote='"calls": 10'),
+    agent_progress("progress: a call repeating the last line writes nothing", 10, not_wrote='"calls": 10', tool_input={"command": "make check"}, files=((PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check")),)),
+    agent_progress("progress: a call that differs from the last line writes", 10, wrote='"calls": 10', tool_input={"command": "make band"}, files=((PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check")),)),
+    agent_progress("progress: another agent's last line is no repeat", 10, wrote='"calls": 10', tool_input={"command": "make check"}, files=((PROGRESS_FILE, progress_line("a2", 9, None, "Bash", "make check")),)),
     budget("progress: a new line deletes the files of a week ago", "Goal: x", False, turns=10, event=AGED_EVENT, files=AGED_PROGRESS, git=AGE_PROGRESS, not_wrote=("data/progress/old.jsonl", "gone"), wrote=("data/progress/recent.jsonl", "kept")),
     budget("progress: an old offset goes with its file", "Goal: x", False, turns=10, event=AGED_EVENT, files=AGED_PROGRESS, git=AGE_PROGRESS, not_wrote=("data/progress/old.offset", "1")),
-    budget("progress: no new line deletes nothing", "Goal: x", False, turns=9, event=AGED_EVENT, files=AGED_PROGRESS, git=AGE_PROGRESS, wrote=("data/progress/old.jsonl", "gone")),
+    budget("progress: no new line deletes nothing", "Goal: x", False, turns=10, event={**AGED_EVENT, "tool_input": {"command": "make check"}}, files=(*AGED_PROGRESS, (PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check"))), git=AGE_PROGRESS, wrote=("data/progress/old.jsonl", "gone")),
     agent_progress("progress: the line names the tool and the call", 10, wrote='"tool": "Bash", "summary": "make check"', tool_input={"command": "make check"}),
     agent_progress("progress: a file path is the summary of an edit", 10, wrote='"summary": "src/a.py"', tool_input={"file_path": "src/a.py", "old_string": "x"}),
     agent_progress("progress: the summary is cut to 80 characters", 10, wrote="x" * 80 + '"', not_wrote="x" * 81, tool_input={"command": "x" * 200}),
