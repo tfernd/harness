@@ -1709,6 +1709,7 @@ BLOCKS_FILE = f"data/turns/{SESSION}.blocks"
 CALLS_FILE = f"data/turns/{SESSION}.calls"
 DEFERRED_FILE = f"data/turns/{SESSION}.deferred"
 CARRIED_FILE = f"data/turns/{SESSION}.carried"
+BULLETED = "Here is what is open:\n\n- the parser fails on tabs\n- the gate is slow\n"
 SAME_HOLD = 'the turn ran agents or changed files, so the closing message needs the job status, as "## NAME" lines: Verdict; Done; Needs you; Next; open it with one picture (harness:visuals)'
 TURN_CASES = (
     turn("the status is read from the transcript when the event has none", "", False, calls=BUSY_CALLS, transcript=(assistant({"type": "text", "text": FULL_STATUS}),)),
@@ -1735,7 +1736,13 @@ TURN_CASES = (
     turn("a widget call in the turn counts as the picture", STATUS_HEADINGS, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__x__show_widget"]),
     turn("a chart call in the turn counts as the picture", STATUS_HEADINGS, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__easel__chart"]),
     turn("the second stop with no picture passes with a note", STATUS_HEADINGS, False, "has no picture", calls=BUSY_CALLS, files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
-    turn("a turn with no agent call is not judged for a picture", STATUS_HEADINGS, False, lacks="picture", calls=["Edit", "Edit", "Edit"]),
+    turn("a status with headings and no agent call is held for a picture", STATUS_HEADINGS, True, "opens with one visual", calls=["Edit", "Edit", "Edit"], wrote=(f"data/turns/{SESSION}.picture", "1")),
+    turn("a bulleted answer with no picture and no agent call is held once", BULLETED, True, "opens with one visual", wrote=(f"data/turns/{SESSION}.picture", "1")),
+    turn("the second stop of a bulleted answer passes with the note", BULLETED, False, "the reply has no picture", files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
+    turn("a one-paragraph answer passes", "The hook reads the last message and nothing else, so it is cheap.", False, lacks="visual"),
+    turn("a bulleted answer opening with a coloured table passes", "| | part |\n|---|---|\n| 🟩 | all |\n\n" + BULLETED, False, lacks="visual"),
+    turn("an empty final message is not held for a picture", "", False, lacks="visual"),
+    turn("a deferred status with bullets is not held for a picture", PROGRESS + "\n- one\n- two", False, lacks="visual", calls=BUSY_CALLS, transcript=launch("t1")),
     turn("a deferred status is not judged for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1")),
     turn("a wake turn with carried agent calls and a status with no picture is held", STATUS_HEADINGS, True, "one picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(f"data/turns/{SESSION}.picture", "1")),
     turn("a wake turn with carried agent calls and a coloured status passes", FULL_STATUS, False, lacks="picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
@@ -2045,6 +2052,13 @@ def stale(name: str, text: str = "", /, *, plugin_root: str = CACHED_ROOT, **opt
     return context(name, {"hook_event_name": "UserPromptSubmit", "session_id": SESSION}, text, plugin_root=plugin_root, home="home", **options)
 
 
+PROMPT_CUE = "open it with one visual"
+CUE_CASES = (
+    context("a main-session prompt gets the per-turn visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, PROMPT_CUE),
+    context("a sub-agent prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "agent_id": "a1", "prompt": "what is open?"}, lacks=PROMPT_CUE),
+    context("a slash command gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "/compact"}, lacks=PROMPT_CUE),
+    context("a bash-input prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "<bash-input>ls</bash-input>"}, lacks=PROMPT_CUE),
+)
 STALE_CASES = (
     stale("a session on an older plugin version is told to reload", "updated to version v2", files=(installed("v2"),)),
     stale("the stale note names the reload command", "/reload-plugins", files=(installed("v2"),)),
@@ -2104,6 +2118,7 @@ CONTEXT_CASES = (
     context("no project file still gets the context", {"hook_event_name": "SessionStart"}, "orchestrator", config=None),
     context("a broken owner file still starts the session with its context", {"hook_event_name": "SessionStart"}, "orchestrator", config=None, files=(("data/user.json", "{not json"),)),
     context("the project variable finds the project", {"hook_event_name": "SessionStart"}, "orchestrator", cwd="elsewhere", project_dir="project"),
+    *CUE_CASES,
     *STALE_CASES,
 )
 

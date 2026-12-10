@@ -38,6 +38,8 @@ DRAWING_MARKS = re.compile("[─-╿▶▼●○◆×█░]")
 WIDGET_TOOL_PART = "show_widget"
 CHART_TOOL = "mcp__easel__chart"
 PICTURE_HOLD = "the turn ran agents, so the status opens with one picture: a table with coloured marks (🟢 🟡 🔴 or squares 🟥 🟨 🟩), solid bars, a fenced line drawing or a widget (harness:visuals); add it and stop again"
+ANSWER_PICTURE_HOLD = "the reply reports, compares, plans or explains with a list, a heading, a table or several paragraphs and no picture, so it opens with one visual (a table with coloured squares 🟥 🟨 🟩, solid bars, a metro line, a fenced drawing or a widget; harness:visuals); add it and stop again"
+REPORT_LINE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
 VISUALS_SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "visuals" / "SKILL.md"
 
 
@@ -209,6 +211,15 @@ def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
     return has_block or has_line
 
 
+def is_report_shape(message: str, /) -> bool:
+
+    lines = get_unfenced_lines(message)
+    has_marks = any(REPORT_LINE.match(line) for line in lines)
+    paragraphs = [chunk for chunk in re.split(r"\n\s*\n", "\n".join(lines)) if chunk.strip()]
+
+    return has_marks or len(paragraphs) > 1
+
+
 def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
 
     notice = {"type": "user", "message": {"role": "user", "content": prompt}}
@@ -219,6 +230,11 @@ def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
     tail = f"{headings}, plus an \"{AGENTS_HEADING}\" section naming each agent; write them in the one message you end on, so the turn is not held for them."
 
     return lead + tail + read_visuals_guidance()
+
+
+def has_agent_call_anywhere(call_lines: list[str], /) -> bool:
+
+    return any(line.split("\t", 1)[0] in AGENT_TOOLS for line in call_lines)
 
 
 def stop(event: dict, root: Path, config: dict, /) -> int:
@@ -257,6 +273,13 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
             else:
                 write_atomic(picture_path, "1")
                 hard.append(PICTURE_HOLD + read_visuals_guidance())
+    if not hard and not is_deferred and not has_agent_call_anywhere(all_call_lines) and raw_message.strip():
+        if is_report_shape(raw_message) and not has_picture(raw_message, call_lines):
+            if picture_path.exists():
+                soft.append("the reply has no picture; open a report, comparison or plan with one (harness:visuals)")
+            else:
+                write_atomic(picture_path, "1")
+                hard.append(ANSWER_PICTURE_HOLD + read_visuals_guidance())
     held = "\n".join(hard)
     previous = blocks_path.read_text() if blocks_path.exists() else ""
     if hard and held != previous:

@@ -35,6 +35,8 @@ HABITS_FALLBACK = "Use few tool turns; each one costs the owner time. Load the `
 OWNERSHIP_TEXT = "This codebase is yours: what it is for and how it is built are your call, and you will keep building on it."
 TOOLS_TEXT = "If Grep or Glob is not among your tools, use `rg` and `find` through Bash."
 ZSH_TEXT = "The shell is zsh: quote every glob, and read exit codes from `$pipestatus`, not `$PIPESTATUS`."
+PROMPT_VISUAL_TEXT = "If this reply reports, compares, plans or explains, open it with one visual (a coloured-square table, solid bars, a metro line or a widget); a single fact needs none."
+PLAIN_PROMPT = re.compile(r"^\s*(?:/|!|<bash-input>|<command-name>|<command-message>|<local-command)")
 VISUAL_TEXT = "When a reply reports several items, compares numbers or explains several related parts (a question's answer included), open it with one Markdown visual from `harness:visuals` (a status table with coloured squares, solid bars, a metro line), or a widget when the session lists one. Quick answers and single facts get none."
 FORM_TEXT = "End with the `harness:report` report, each section under its exact ## heading, in this order: Answer, Not proven, then only if they have something to say Problems, Next time, Open and Feedback, then Verdict, which opens with done, partial or blocked."
 
@@ -129,6 +131,9 @@ def main() -> int:
             text = get_stale_text(str(event.get("session_id") or "unknown"))
         except Exception:
             text = ""
+        is_command = bool(PLAIN_PROMPT.match(str(event.get("prompt") or "")))
+        if not event.get("agent_id") and not is_command:
+            text = "\n".join(part for part in (text, PROMPT_VISUAL_TEXT) if part)
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}))
 
