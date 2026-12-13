@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import statistics
@@ -83,6 +84,12 @@ SHELL_READERS = frozenset({"cat", "head", "sed", "rg"})
 INJECTED_KEYS = frozenset({"skill:tool-habits", "AGENTS.md", "CLAUDE.md"})
 PLUGIN_SKILL_PREFIX = "harness:"
 SKILL_KEY_PREFIX = "skill:"
+MODEL_FAMILIES = ("fable", "opus", "sonnet", "haiku")
+CHARS_PER_TOKEN = 3.5
+NO_ROLE = "no role"
+MAX_STAT_ROWS = 60
+SLOWEST_LISTED = 10
+P90_SHARE = 0.9
 
 
 class Refusal(NamedTuple):
@@ -146,6 +153,33 @@ class TextReads(NamedTuple):
     loads: Counter[str]
     injections: Counter[str]
     reads: Counter[str]
+
+
+class Response(NamedTuple):
+    family: str
+    week: str
+    estimated_thinking: float
+
+
+class AgentRun(NamedTuple):
+    role: str
+    family: str
+    week: str
+    start: float
+    project: str
+    transcript: str
+    wall: float
+    calls: int
+    errors: int
+    output_tokens: int
+    tool: float
+    model: float
+    idle: float
+
+
+class UsageScan(NamedTuple):
+    responses: list[Response]
+    runs: list[AgentRun]
 
 
 class RuleKey(NamedTuple):
@@ -939,11 +973,198 @@ def format_agent_sections(agents: list[AgentStat], compare: str, /) -> list[str]
     return lines
 
 
-def make_output(project_name: str, days: int, transcripts: list[Path], scans: list[Scan], notes: ReportNotes, installed: str, log: list[Refusal], rhythms: list[Rhythm], agents: list[AgentStat], compare: str, text_reads: TextReads, text_files: list[Path], project_dir: Path, /) -> list[str]:
+def make_week(moment: float, /) -> str:
+    day = datetime.fromtimestamp(moment, timezone.utc).date()
+    return (day - timedelta(days=day.weekday())).isoformat()
+
+
+def find_family(model: str, /) -> str:
+    return next((name for name in MODEL_FAMILIES if name in model), "other")
+
+
+def estimate_thinking(output_tokens: int, visible_chars: int, /) -> float:
+    return max(0.0, output_tokens - visible_chars / CHARS_PER_TOKEN)
+
+
+def percentile(values: list[float], share: float, /) -> float:
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(share * len(ordered)) - 1)] if ordered else 0.0
+
+
+def find_usage_files(project_folder: Path, cutoff: datetime, /) -> list[tuple[Path, bool]]:
+    if not project_folder.is_dir():
+        return []
+    cutoff_seconds = cutoff.timestamp()
+    found: list[tuple[Path, bool]] = [(path, False) for path in sorted(project_folder.glob("*.jsonl")) if path.stat().st_mtime >= cutoff_seconds]
+    seen: set[str] = set()
+    for path in sorted(project_folder.glob("*/subagents/**/agent-*.jsonl")):
+        if path.stem not in seen and path.stat().st_mtime >= cutoff_seconds:
+            seen.add(path.stem)
+            found.append((path, True))
+    return found
+
+
+def scan_usage(path: Path, project_folder: Path, is_sub_agent: bool, since: float, until: str, /) -> tuple[list[Response], AgentRun | None]:
+    steps: list[tuple[float, str, str, bool]] = []
+    starts: dict[str, float] = {}
+    models: dict[str, str] = {}
+    output_tokens: dict[str, int] = {}
+    visible: dict[str, dict[tuple[str, str], int]] = defaultdict(dict)
+    tool_message_ids: set[str] = set()
+    call_ids: set[str] = set()
+    error_ids: set[str] = set()
+    first_model = ""
+    for number, entry in enumerate(read_entries(path)):
+        stamp = entry.get("timestamp")
+        kind = entry.get("type")
+        moment = parse_time(stamp) if isinstance(stamp, str) else 0.0
+        message = entry.get("message")
+        if not moment or kind not in ("assistant", "user") or not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+        message_id = str(message.get("id") or f"line{number}") if kind == "assistant" else ""
+        has_result = False
+        if kind == "assistant":
+            starts.setdefault(message_id, moment)
+            model = str(message.get("model") or "")
+            models[message_id] = model or models.get(message_id, "")
+            first_model = first_model or model
+            usage = message.get("usage")
+            tokens = usage.get("output_tokens") if isinstance(usage, dict) else 0
+            output_tokens[message_id] = max(output_tokens.get(message_id, 0), tokens if isinstance(tokens, int) else 0)
+            for block in blocks:
+                if block.get("type") == "text" and isinstance(block.get("text"), str):
+                    visible[message_id][("text", block["text"])] = len(block["text"])
+                elif block.get("type") == "tool_use":
+                    tool_message_ids.add(message_id)
+                    call_ids.add(str(block.get("id")))
+                    visible[message_id][("tool", str(block.get("id")))] = len(json.dumps(block.get("input")))
+        else:
+            for block in blocks:
+                if block.get("type") == "tool_result":
+                    has_result = True
+                    if block.get("is_error") is True:
+                        error_ids.add(str(block.get("tool_use_id")))
+        steps.append((moment, str(kind), message_id, has_result))
+    if not steps:
+        return [], None
+    responses = []
+    for message_id, start in starts.items():
+        family = find_family(models.get(message_id, ""))
+        in_window = start >= since and (not until or make_day(start) < until)
+        if family != "other" and output_tokens[message_id] and in_window:
+            responses.append(Response(family, make_week(start), estimate_thinking(output_tokens[message_id], sum(visible[message_id].values()))))
+    first = steps[0][0]
+    if not is_sub_agent or first < since or (until and make_day(first) >= until):
+        return responses, None
+    tool = model = idle = 0.0
+    previous = steps[0]
+    for step in steps[1:]:
+        delta = step[0] - previous[0]
+        if previous[1] == "assistant" and previous[2] not in tool_message_ids:
+            idle += delta
+        elif step[3]:
+            tool += delta
+        elif step[1] == "assistant":
+            model += delta
+        else:
+            idle += delta
+        previous = step
+    meta = read_meta(path)
+    role = str(meta.get("agentType") or NO_ROLE).removeprefix(PLUGIN_SKILL_PREFIX)
+    session = path.relative_to(project_folder).parts[0]
+    run = AgentRun(role, find_family(first_model), make_week(first), first, project_folder.name, f"{session}/{path.stem}", steps[-1][0] - first, len(call_ids), len(error_ids & call_ids), sum(output_tokens.values()), tool, model, idle)
+    return responses, run
+
+
+def make_day(moment: float, /) -> str:
+    return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y-%m-%d")
+
+
+def scan_usage_folders(folders: list[Path], cutoff: datetime, until: str, /) -> UsageScan:
+    responses: list[Response] = []
+    runs: list[AgentRun] = []
+    for folder in folders:
+        for path, is_sub_agent in find_usage_files(folder, cutoff):
+            found, run = scan_usage(path, folder, is_sub_agent, cutoff.timestamp(), until)
+            responses.extend(found)
+            runs.extend([run] if run else [])
+    return UsageScan(responses, runs)
+
+
+def format_thinking(responses: list[Response], /) -> list[str]:
+    groups: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for response in responses:
+        groups[(response.week, response.family)].append(response.estimated_thinking)
+    if not groups:
+        return ["  nothing found"]
+    lines = [f"  ESTIMATE, not measured: thinking text is hidden in transcripts; per response, output tokens (largest per message id) minus (visible text + tool input chars) / {CHARS_PER_TOKEN}, floored at 0; main and sub-agent transcripts"]
+    rows = sorted(groups.items())
+    lines.extend(f"  {week} {family:7} {len(values):6} responses, median {statistics.median(values):7.0f}, p90 {percentile(values, P90_SHARE):7.0f} tokens" for (week, family), values in rows[-MAX_STAT_ROWS:])
+    if len(rows) > MAX_STAT_ROWS:
+        lines.append(f"  ... {len(rows) - MAX_STAT_ROWS} earlier rows")
+    return lines
+
+
+def format_run_group(label: str, group: list[AgentRun], /) -> str:
+    calls = sum(run.calls for run in group)
+    errors = sum(run.errors for run in group)
+    wall = sum(run.wall for run in group) or 1.0
+    walls = [run.wall / SECONDS_PER_MINUTE for run in group]
+    split = [100 * sum(getattr(run, field) for run in group) / wall for field in ("tool", "model", "idle")]
+    return f"  {label}: {len(group)} agents, minutes median {statistics.median(walls):.1f} p90 {percentile(walls, P90_SHARE):.1f}, tool calls median {statistics.median(run.calls for run in group):.0f}, errors {errors}/{calls} ({100 * ratio(errors, calls):.0f}%), output tokens median {statistics.median(run.output_tokens for run in group):.0f}, time split tool {split[0]:.0f}% model {split[1]:.0f}% idle {split[2]:.0f}%"
+
+
+def format_run_stats(runs: list[AgentRun], /) -> list[str]:
+    if not runs:
+        return ["  nothing found"]
+    lines = ["  time split, share of wall time: tool = tool_use to its tool_result; model = tool_result (or the brief) to the next tool_use; idle = after a turn ended without a tool call, until the next entry, and the remainder"]
+    by_role: dict[str, list[AgentRun]] = defaultdict(list)
+    by_week: dict[tuple[str, str], list[AgentRun]] = defaultdict(list)
+    for run in runs:
+        by_role[run.role].append(run)
+        by_week[(run.week, run.role)].append(run)
+    lines.append("  per role, whole window:")
+    lines.extend(format_run_group(role, group) for role, group in sorted(by_role.items(), key=lambda item: -len(item[1]))[:MAX_STAT_ROWS])
+    lines.append("  per role per week:")
+    rows = sorted(by_week.items())
+    lines.extend(format_run_group(f"{week} {role}", group) for (week, role), group in rows[-MAX_STAT_ROWS:])
+    if len(rows) > MAX_STAT_ROWS:
+        lines.append(f"  ... {len(rows) - MAX_STAT_ROWS} earlier rows")
+    return lines
+
+
+def format_runaways(runs: list[AgentRun], threshold_minutes: float | None, /) -> list[str]:
+    ranked = sorted(runs, key=lambda run: -run.wall)
+    if threshold_minutes is None:
+        lines = [f"  no --runaway-minutes given: the {SLOWEST_LISTED} slowest by wall time"]
+        shown = ranked[:SLOWEST_LISTED]
+    else:
+        over = [run for run in ranked if run.wall / SECONDS_PER_MINUTE > threshold_minutes]
+        lines = [f"  {len(over)} agents over {threshold_minutes:g} minutes" + (f", the {MAX_STAT_ROWS} longest shown" if len(over) > MAX_STAT_ROWS else "")]
+        shown = over[:MAX_STAT_ROWS]
+    if not shown:
+        return ["  nothing found"]
+    lines.extend(f"  {minutes(run.wall)} min {run.role} {run.family} {run.project}: model {minutes(run.model)}, tool {minutes(run.tool)}, idle {minutes(run.idle)} min, transcript {run.transcript}" for run in shown)
+    return lines
+
+
+def format_usage_sections(usage: UsageScan, scope: str, threshold_minutes: float | None, /) -> list[str]:
+    lines = [f"== thinking per model family per week ({scope})"]
+    lines.extend(format_thinking(usage.responses))
+    lines.append(f"== sub-agent length per role ({scope})")
+    lines.extend(format_run_stats(usage.runs))
+    lines.append(f"== runaway sub-agents ({scope})")
+    lines.extend(format_runaways(usage.runs, threshold_minutes))
+    return lines
+
+
+def make_output(project_name: str, days: int, transcripts: list[Path], scans: list[Scan], notes: ReportNotes, installed: str, log: list[Refusal], rhythms: list[Rhythm], agents: list[AgentStat], compare: str, text_reads: TextReads, text_files: list[Path], project_dir: Path, usage: UsageScan, scope: str, threshold_minutes: float | None, /) -> list[str]:
     refusals = merge_log_refusals(log, [refusal for scan in scans for refusal in scan.refusals])
     sendbacks = [sendback for scan in scans for sendback in scan.sendbacks]
     stops = Counter(text for scan in scans for text in scan.stop_blocks)
-    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.target_bullets or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads)):
+    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.target_bullets or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads) or usage.responses or usage.runs):
         return [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts: nothing found"]
     lines = [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts"]
     lines.append(f"== guard and commit refusals: {len(refusals)}")
@@ -971,6 +1192,7 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
     lines.append("== plugin version")
     lines.extend(format_versions(scans, installed))
     lines.extend(format_agent_sections(agents, compare))
+    lines.extend(format_usage_sections(usage, scope, threshold_minutes))
     lines.append("== agent-facing text reads (main and sub-agents)")
     lines.extend(format_text_reads(text_reads, text_files, project_dir))
     return lines
@@ -986,6 +1208,8 @@ def main() -> int:
     parser.add_argument("--since", help="first day (YYYY-MM-DD) of the window; replaces --days")
     parser.add_argument("--until", default="", help="last day excluded (YYYY-MM-DD), for the sub-agent sections")
     parser.add_argument("--compare", default="", help="a date (YYYY-MM-DD): the sub-agent numbers before and after it, side by side")
+    parser.add_argument("--all", action="store_true", help="read every folder under ~/.claude/projects for the usage sections (thinking, sub-agent length, runaways), not only this project's")
+    parser.add_argument("--runaway-minutes", type=float, default=None, help="list sub-agents whose wall time is over this many minutes; without it the 10 slowest are listed")
     arguments = parser.parse_args()
     cutoff = datetime.fromisoformat(arguments.since).replace(tzinfo=timezone.utc) if arguments.since else datetime.now(timezone.utc) - timedelta(days=arguments.days)
     project_dir = arguments.project_dir.resolve()
@@ -1001,7 +1225,11 @@ def main() -> int:
     installed = read_installed_version(arguments.claude_dir)
     text_reads = merge_text_reads([scan_text_reads(path, cutoff) for path in transcripts])
     text_files = find_agent_text_files(project_dir)
-    print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms, agents, arguments.compare, text_reads, text_files, project_dir)))
+    projects_folder = arguments.claude_dir / "projects"
+    usage_folders = sorted(path for path in projects_folder.iterdir() if path.is_dir()) if arguments.all and projects_folder.is_dir() else [projects_folder / make_slug(project_dir)]
+    usage = scan_usage_folders(usage_folders, cutoff, arguments.until)
+    scope = f"all {len(usage_folders)} project folders" if arguments.all else "this project"
+    print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms, agents, arguments.compare, text_reads, text_files, project_dir, usage, scope, arguments.runaway_minutes)))
     return 0
 
 

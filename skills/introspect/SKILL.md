@@ -12,12 +12,13 @@ Show the result as one picture first (`harness:visuals`), then the sorted list.
 ## Diagnose
 
 Measure: run the script from the installed plugin. This skill's base directory is `<plugin>/skills/introspect`, so the launcher is two folders up:
-   `<base directory>/../../bin/harness-introspect [--days N | --since DATE] [--until DATE] [--compare DATE] [--project-dir <folder>]` (default 7 days; `--compare` puts the sub-agent numbers before and after a date side by side). It reads the
+   `<base directory>/../../bin/harness-introspect [--days N | --since DATE] [--until DATE] [--compare DATE] [--project-dir <folder>] [--all] [--runaway-minutes M]` (default 7 days; `--compare` puts the sub-agent numbers before and after a date side by side). It reads the
    project from the current folder, so run it in the project folder, or pass `--project-dir`. It reads
    `~/.claude/projects/<slug>/` (main and `subagents/`), `~/.local/state/harness/<project>/reports/` and, when present,
    `~/.local/state/harness/<project>/refusals.jsonl` (the guard's own log, local only). A refusal group is a rule id (`(rule: <id>)` in the message); an old-format refusal has no id and shows a
    plain search pattern for `rg` instead. The output holds the project's paths, commands, file and module names: it is
    for the owner only and is never pasted into an issue (Act, Privacy).
+   Usage sections: estimated thinking tokens per model family per week, sub-agent length per role (minutes, tool calls, errors, output tokens, tool, model and idle time) and runaways (sub-agents over `--runaway-minutes`, else the 10 slowest; ask the owner for the number). `--all` reads every folder under `~/.claude/projects` for these three, so the output holds other projects' folder names: owner only, never into an issue.
 Read the project (`references/doctor.md`), then for the top items (most refusals, most send-backs, any friction line), read the plugin's own code in the same
    install folder: the rule's message in `hooks/guard.py`, `hooks/commit_gate.py`, `hooks/report_gate.py`, `hooks/turn.py`
    (`rg -n 'rule: <id>' <plugin>/hooks`, or the search pattern for an old-format refusal), and the skill that states the

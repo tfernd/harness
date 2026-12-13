@@ -217,6 +217,31 @@ def build_text_reads_project(root: Path, /) -> None:
     write_lines(root / "claude" / "projects" / slug / "main" / "subagents" / "agent-x.jsonl", [make_tool_call("s3", "Skill", {"skill": "code"}, 1), make_call("b6", "head -20 /w/docs/guide.md", 1)])
 
 
+def make_model_entry(message_id: str, content: list[dict], output_tokens: int, clock: float, /) -> dict:
+    entry = make_agent_entry("assistant", content, 1, clock)
+    entry["message"].update({"id": message_id, "model": "claude-sonnet-x", "usage": {"output_tokens": output_tokens}})
+    return entry
+
+
+def build_usage_project(root: Path, /) -> None:
+    visible_text = "x" * 350
+    first_call = {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "ls"}}
+    second_call = {"type": "tool_use", "id": "u2", "name": "Bash", "input": {"command": "ok"}}
+    entries = [make_agent_entry("user", "Goal: x", 1, 0.0)]
+    entries.append(make_model_entry("m1", [{"type": "text", "text": visible_text}], 1000, 1.0))
+    entries.append(make_model_entry("m1", [first_call], 1000, 1.0))
+    entries.append(make_agent_entry("user", [{"type": "tool_result", "tool_use_id": "u1", "content": "ok"}], 1, 4.0))
+    entries.append(make_model_entry("m2", [{"type": "text", "text": "x" * 7000}], 10, 5.0))
+    entries.append(make_agent_entry("user", "continue", 1, 35.0))
+    entries.append(make_model_entry("m3", [second_call], 0, 36.0))
+    entries.append(make_agent_entry("user", [{"type": "tool_result", "tool_use_id": "u2", "is_error": True, "content": "bad"}], 1, 38.0))
+    write_agent(root, "main", "alongrun", entries, {"agentType": "harness:worker", "description": "usage"})
+    write_agent(root, "main", "ashort", make_agent_entries("Goal: x", [("Bash", {"command": "echo a"}, "a", 1.0)], 1), None)
+    other = root / "claude" / "projects" / "other-folder" / "main" / "subagents"
+    write_lines(other / "agent-ascout.jsonl", make_agent_entries("Goal: x", [("Bash", {"command": "echo a"}, "a", 1.0)], 1))
+    (other / "agent-ascout.meta.json").write_text(json.dumps({"agentType": "harness:scout"}))
+
+
 def check(name: str, condition: bool, output: str, /) -> int:
     if condition:
         return 0
@@ -310,6 +335,16 @@ def main() -> int:
     failures += check("a read outside the window is not counted, so its file is never read", "agents/idle.md (loaded" not in section and "70 B agents/idle.md" in unread, section)
     failures += check("never-read lists only unread files, by size", "never read: 1 files, 70 bytes" in section and "300 B" not in unread and "90 B" not in unread and "25 B" not in unread and "40 B" not in unread, section)
     failures += check("an always-injected file is marked injected, not unread", "injected at start, not counted as unread: AGENTS.md" in section and "injected at start, not counted as unread: skills/tool-habits/SKILL.md" in section and "20 B" not in unread, section)
+    usage_root = make_root()
+    build_usage_project(usage_root)
+    out = run_script(usage_root, "--runaway-minutes", "10").stdout
+    thinking = out.partition("== thinking per model family per week")[2].partition("== sub-agent length")[0]
+    failures += check("thinking is an estimate: output minus visible chars over 3.5, floored at 0, deduped by message id, no-usage responses skipped", "ESTIMATE, not measured" in thinking and "sonnet" in thinking and "2 responses, median     448, p90     895 tokens" in thinking, thinking)
+    failures += check("sub-agent length: minutes, calls, errors, output tokens, and a time split with the idle gap", "  worker: 1 agents, minutes median 38.0 p90 38.0, tool calls median 2, errors 1/2 (50%), output tokens median 1010, time split tool 13% model 8% idle 79%" in out and "  no role: 1 agents" in out, out)
+    failures += check("a runaway over the owner's minutes is listed with its split and a faster agent is not", "38.0 min worker sonnet" in out and "model 3.0, tool 5.0, idle 30.0 min, transcript main/agent-alongrun" in out and "1 agents over 10 minutes" in out and "min no role" not in out, out)
+    failures += check("without --all another project folder is not read", "scout: 1 agents" not in out, out)
+    out = run_script(usage_root, "--all").stdout
+    failures += check("--all reads every project folder, and without a threshold the slowest agents are listed", "scout: 1 agents" in out and "the 10 slowest by wall time" in out and "all 2 project folders" in out and "other-folder: model" in out, out)
     empty = make_root()
     result = run_script(empty)
     failures += check("empty project says nothing found and exits 0", result.returncode == 0 and "nothing found" in result.stdout, result.stdout + result.stderr)
