@@ -58,7 +58,7 @@ Design every state, not the browser default: default, hover, focus, active, disa
 
 ## A diagram
 
-- Draw only what a sentence cannot carry; it must read at 320px.
+- Draw only what a sentence cannot carry; it must read at 320px (`harness-shot --width 320`, Checking).
 
 ## A mock-up round
 
@@ -67,8 +67,13 @@ The process around a round (offer, brief, pick, freeze, build) is `harness:workf
 difference is the design. End with one line per variant: the idea, what it does best, what it gives up. Recommend one
 and say why; the owner chooses.
 
+Options built in parallel: `references/variants.md`.
+
 ## Checking
 
-- In a visual round, each variant gets a screenshot at about 1280px and one at the narrowest width the renderer allows.
+- In a visual round, each variant gets a screenshot at about 1280px and one at a phone width (390px, or 320px for the narrowest).
+  Take them with `<base directory of this skill>/../../bin/harness-shot PAGE --width 1280 --width 390` (PAGE is a path or URL; `--fragment view` for a hash-routed view,
+  `--storage seed.json` to seed localStorage, `--height`, `--out`, `--wait MS`). It loads the page in an iframe of exactly that width, so phone media queries fire, which
+  a bare `--window-size` does not give, and it prints the PNG paths, the console errors and any unbalanced CSS braces. It needs Chrome or Chromium (`$HARNESS_CHROME` names one); it exits 2 with none.
   View both and critique them against Anti-patterns and Focal point before the report. The report names what the
   critique changed. Outside a visual round, a screenshot only when asked: it is slow.

@@ -19,7 +19,7 @@ Script side: `harness:code-js`. Match the surrounding code's comment density and
 - Load `harness:design` before the layout.
 - When one self-contained file is required (an artifact, an attachment, a page opened from disk with no server), a small
   build script inlines the CSS and JS into it. That output is never edited by hand: fix the sources, then rebuild.
-  ES modules opened from `file://` fail without a server, so such a page ships as the inlined build.
+  ES modules opened from `file://` fail without a server, so such a page ships as the inlined build (`references/single-file.md`).
 
 ## HTML
 
@@ -51,6 +51,7 @@ Script side: `harness:code-js`. Match the surrounding code's comment density and
 ## Check
 
 By keyboard, at the narrow width of `harness:design` (Checking), with reduced motion, and the contrast of each colour; read the page console.
+Count `{` against `}` in each CSS file before shipping: one stray `}` silently drops every rule after it, with no error anywhere. `harness-shot` (`harness:design`, Checking) does it for the stylesheets a page links.
 
 ## Enforcing tools
 
