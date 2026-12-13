@@ -144,7 +144,8 @@ def build_compare_project(root: Path, /) -> None:
 
 
 def run_script(root: Path, /, *extra: str) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, str(SCRIPT), "--project-dir", str(root / "proj"), "--claude-dir", str(root / "claude"), "--state-dir", str(root / "state"), "--scratch-dir", str(root / "scratch"), "--days", "7", *extra]
+    (root / "journal.txt").touch()
+    command = [sys.executable, str(SCRIPT), "--project-dir", str(root / "proj"), "--claude-dir", str(root / "claude"), "--state-dir", str(root / "state"), "--scratch-dir", str(root / "scratch"), "--days", "7", "--sleep-journal", str(root / "journal.txt"), *extra]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
@@ -240,6 +241,32 @@ def build_usage_project(root: Path, /) -> None:
     other = root / "claude" / "projects" / "other-folder" / "main" / "subagents"
     write_lines(other / "agent-ascout.jsonl", make_agent_entries("Goal: x", [("Bash", {"command": "echo a"}, "a", 1.0)], 1))
     (other / "agent-ascout.meta.json").write_text(json.dumps({"agentType": "harness:scout"}))
+
+
+SLEEP_BASE_DAYS = 2.0
+TICK_SECONDS = 5
+
+
+def sleep_stamp(clock: float, /) -> str:
+    return stamp(SLEEP_BASE_DAYS - clock / MINUTES_PER_DAY)
+
+
+def make_ticks(first_clock: float, last_clock: float, /) -> list[dict]:
+    count = int((last_clock - first_clock) * 60 / TICK_SECONDS)
+    return [{"type": "system", "timestamp": sleep_stamp(first_clock + number * TICK_SECONDS / 60)} for number in range(count + 1)]
+
+
+def build_sleep_project(root: Path, /) -> None:
+    cases = (("ajournal", "journal-case", 0.0, "continue"), ("aactivity", "activity-case", 400.0, "continue"), ("asilence", "silence-case", 800.0, "continue"), ("aresume", "resume-case", 1300.0, "Your response above was cut off mid-stream"))
+    lengths = {"ajournal": 300.0, "aactivity": 300.0, "asilence": 300.0, "aresume": 100.0}
+    for agent_id, role, start, resume_text in cases:
+        entries = [make_agent_entry("user", "Goal: x", SLEEP_BASE_DAYS, start), make_agent_entry("user", resume_text, SLEEP_BASE_DAYS, start + lengths[agent_id])]
+        write_agent(root, "main", agent_id, entries, {"agentType": f"harness:{role}", "description": role})
+    ticks = make_ticks(0.0, 300.0) + make_ticks(400.0, 700.0) + make_ticks(1300.0, 1400.0)
+    write_lines(root / "claude" / "projects" / "tick-folder" / "ticks.jsonl", ticks)
+    tool_entries = [make_agent_entry("user", "Goal: x", SLEEP_BASE_DAYS, 1500.0), make_agent_entry("assistant", [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}], SLEEP_BASE_DAYS, 1500.0), make_agent_entry("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}], SLEEP_BASE_DAYS, 1600.0)]
+    write_agent(root, "main", "atool", tool_entries, {"agentType": "harness:tool-case", "description": "tool-case"})
+    (root / "journal-with.txt").write_text(f"{sleep_stamp(50.0)} {sleep_stamp(250.0)}\n{sleep_stamp(1520.0)} {sleep_stamp(1580.0)}\n")
 
 
 def check(name: str, condition: bool, output: str, /) -> int:
@@ -340,11 +367,23 @@ def main() -> int:
     out = run_script(usage_root, "--runaway-minutes", "10").stdout
     thinking = out.partition("== thinking per model family per week")[2].partition("== sub-agent length")[0]
     failures += check("thinking is an estimate: output minus visible chars over 3.5, floored at 0, deduped by message id, no-usage responses skipped", "ESTIMATE, not measured" in thinking and "sonnet" in thinking and "2 responses, median     448, p90     895 tokens" in thinking, thinking)
-    failures += check("sub-agent length: minutes, calls, errors, output tokens, and a time split with the idle gap", "  worker: 1 agents, minutes median 38.0 p90 38.0, tool calls median 2, errors 1/2 (50%), output tokens median 1010, time split tool 13% model 8% idle 79%" in out and "  no role: 1 agents" in out, out)
-    failures += check("a runaway over the owner's minutes is listed with its split and a faster agent is not", "38.0 min worker sonnet" in out and "model 3.0, tool 5.0, idle 30.0 min, transcript main/agent-alongrun" in out and "1 agents over 10 minutes" in out and "min no role" not in out, out)
+    failures += check("sub-agent length: minutes, calls, errors, output tokens, and a time split with the idle gap", "  worker: 1 agents, minutes median 38.0 p90 38.0, tool calls median 2, errors 1/2 (50%), output tokens median 1010, time split tool 13% model 8% idle 79% asleep 0%" in out and "  no role: 1 agents" in out, out)
+    failures += check("a runaway over the owner's minutes is listed with its split and a faster agent is not", "38.0 min worker sonnet" in out and "model 3.0, tool 5.0, idle 30.0, asleep 0.0 min, transcript main/agent-alongrun" in out and "1 agents over 10 minutes" in out and "min no role" not in out, out)
     failures += check("without --all another project folder is not read", "scout: 1 agents" not in out, out)
     out = run_script(usage_root, "--all").stdout
     failures += check("--all reads every project folder, and without a threshold the slowest agents are listed", "scout: 1 agents" in out and "the 10 slowest by wall time" in out and "all 2 project folders" in out and "other-folder: model" in out, out)
+    sleep_root = make_root()
+    build_sleep_project(sleep_root)
+    out = run_script(sleep_root, "--runaway-minutes=-1", "--sleep-journal", str(sleep_root / "journal-with.txt")).stdout
+    failures += check("a journal interval moves only its overlap from idle to asleep", "idle 100.0, asleep 200.0 min, transcript main/agent-ajournal" in out, out)
+    failures += check("with a journal present a silence does not move time", "idle 300.0, asleep 0.0 min, transcript main/agent-asilence" in out and "sleep from: journal" in out and "silence" not in out.partition("sleep from:")[2].partition("\n")[0], out)
+    failures += check("a journal span inside a tool gap moves to asleep", "tool 40.0, idle 0.0, asleep 60.0 min, transcript main/agent-atool" in out, out)
+    failures += check("a gap that other transcripts filled with activity stays idle", "idle 300.0, asleep 0.0 min, transcript main/agent-aactivity" in out, out)
+    failures += check("a cut-off resume gap is asleep for its whole length when no source covers it", "asleep 100.0 min, transcript main/agent-aresume" in out, out)
+    failures += check("the header names the sources, and runaways rank by wall minus asleep", "sleep from: journal, resume text" in out and out.index("agent-ajournal") < out.index("agent-atool"), out)
+    failures += check("the runaway threshold counts awake minutes only", "4 agents over 1 minutes awake" in run_script(sleep_root, "--runaway-minutes", "1", "--sleep-journal", str(sleep_root / "journal-with.txt")).stdout, out)
+    out = run_script(sleep_root, "--runaway-minutes=-1").stdout
+    failures += check("without a journal the silence is the source and moves its whole gap", "asleep 300.0 min, transcript main/agent-asilence" in out and "sleep from: silence, resume text" in out, out)
     empty = make_root()
     result = run_script(empty)
     failures += check("empty project says nothing found and exits 0", result.returncode == 0 and "nothing found" in result.stdout, result.stdout + result.stderr)

@@ -17,6 +17,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
@@ -90,6 +91,12 @@ NO_ROLE = "no role"
 MAX_STAT_ROWS = 60
 SLOWEST_LISTED = 10
 P90_SHARE = 0.9
+SILENCE_SHARE = 0.99
+JOURNAL_TIMEOUT_SECONDS = 20
+RESUME_TEXT = "cut off mid-stream"
+SUSPEND_PATTERN = re.compile(r"PM: suspend (entry|exit)")
+BOOT_PATTERN = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \S+\u2014\S+ (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
+TIMESTAMP_PATTERN = re.compile(r'"timestamp":\s*"([^"]+)"')
 
 
 class Refusal(NamedTuple):
@@ -175,11 +182,25 @@ class AgentRun(NamedTuple):
     tool: float
     model: float
     idle: float
+    asleep: float
+    cut_off_gaps: int
+
+
+class Spans(NamedTuple):
+    starts: list[float]
+    ends: list[float]
+
+
+class Sleep(NamedTuple):
+    journal: Spans
+    any_source: Spans
+    sources: list[str]
 
 
 class UsageScan(NamedTuple):
     responses: list[Response]
     runs: list[AgentRun]
+    sleep_sources: list[str]
 
 
 class RuleKey(NamedTuple):
@@ -1004,8 +1025,100 @@ def find_usage_files(project_folder: Path, cutoff: datetime, /) -> list[tuple[Pa
     return found
 
 
-def scan_usage(path: Path, project_folder: Path, is_sub_agent: bool, since: float, until: str, /) -> tuple[list[Response], AgentRun | None]:
-    steps: list[tuple[float, str, str, bool]] = []
+def merge_spans(spans: list[tuple[float, float]], /) -> list[tuple[float, float]]:
+    merged: list[tuple[float, float]] = []
+    for start, end in sorted(spans):
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def make_spans(spans: list[tuple[float, float]], /) -> Spans:
+    merged = merge_spans(spans)
+    return Spans([start for start, _ in merged], [end for _, end in merged])
+
+
+def overlap_seconds(spans: Spans, start: float, end: float, /) -> float:
+    total = 0.0
+    index = bisect_left(spans.ends, start)
+    while index < len(spans.starts) and spans.starts[index] < end:
+        total += max(0.0, min(end, spans.ends[index]) - max(start, spans.starts[index]))
+        index += 1
+    return total
+
+
+def parse_local_time(text: str, /) -> float:
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").astimezone().timestamp()
+
+
+def run_journalctl(arguments: list[str], /) -> str:
+    try:
+        done = subprocess.run(["journalctl", "-q", *arguments], capture_output=True, text=True, timeout=JOURNAL_TIMEOUT_SECONDS, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def read_journal_spans(cutoff: datetime, /) -> list[tuple[float, float]]:
+    since = cutoff.strftime("%Y-%m-%d %H:%M:%S UTC")
+    spans: list[tuple[float, float]] = []
+    entry = 0.0
+    for line in run_journalctl(["-o", "short-iso", "--since", since, "-g", "PM: suspend (entry|exit)"]).splitlines():
+        match = SUSPEND_PATTERN.search(line)
+        moment = parse_time(line.split(" ", 1)[0])
+        if not match or not moment:
+            continue
+        if match.group(1) == "entry":
+            entry = moment
+        elif entry:
+            spans.append((entry, moment))
+            entry = 0.0
+    boots = [(parse_local_time(first), parse_local_time(last)) for first, last in BOOT_PATTERN.findall(run_journalctl(["--list-boots"]))]
+    spans.extend((previous[1], following[0]) for previous, following in zip(boots, boots[1:]))
+    return [span for span in spans if span[1] > cutoff.timestamp()]
+
+
+def read_journal_file(path: Path, /) -> list[tuple[float, float]]:
+    spans: list[tuple[float, float]] = []
+    for line in path.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parse_time(parts[0]) and parse_time(parts[1]):
+            spans.append((parse_time(parts[0]), parse_time(parts[1])))
+    return spans
+
+
+def collect_machine_times(projects_folder: Path, cutoff: datetime, /) -> list[float]:
+    cutoff_seconds = cutoff.timestamp()
+    stamps: set[str] = set()
+    for path in projects_folder.glob("**/*.jsonl") if projects_folder.is_dir() else []:
+        if path.stat().st_mtime >= cutoff_seconds:
+            stamps.update(TIMESTAMP_PATTERN.findall(path.read_text(errors="replace")))
+    return sorted({moment for stamp in stamps if (moment := parse_time(stamp)) >= cutoff_seconds})
+
+
+def find_silences(moments: list[float], /) -> list[tuple[float, float]]:
+    gaps = [(round(after - before), before, after) for before, after in zip(moments, moments[1:])]
+    typical = percentile([float(length) for length, _, _ in gaps], SILENCE_SHARE)
+    return [(before, after) for length, before, after in gaps if length > typical]
+
+
+def build_sleep(projects_folder: Path, cutoff: datetime, journal_file: Path | None, /) -> Sleep:
+    journal = read_journal_file(journal_file) if journal_file else read_journal_spans(cutoff)
+    silences = [] if journal else find_silences(collect_machine_times(projects_folder, cutoff))
+    sources = ["journal"] if journal else ["silence"] if silences else []
+    return Sleep(make_spans(journal), make_spans(journal + silences), sources)
+
+
+def is_resume_entry(kind: str, content: object, /) -> bool:
+    return kind == "user" and RESUME_TEXT in get_text(content)
+
+
+def scan_usage(path: Path, project_folder: Path, is_sub_agent: bool, since: float, until: str, sleep: Sleep, /) -> tuple[list[Response], AgentRun | None]:
+    steps: list[tuple[float, str, str, bool, bool]] = []
     starts: dict[str, float] = {}
     models: dict[str, str] = {}
     output_tokens: dict[str, int] = {}
@@ -1046,7 +1159,7 @@ def scan_usage(path: Path, project_folder: Path, is_sub_agent: bool, since: floa
                     has_result = True
                     if block.get("is_error") is True:
                         error_ids.add(str(block.get("tool_use_id")))
-        steps.append((moment, str(kind), message_id, has_result))
+        steps.append((moment, str(kind), message_id, has_result, is_resume_entry(str(kind), content)))
     if not steps:
         return [], None
     responses = []
@@ -1058,23 +1171,31 @@ def scan_usage(path: Path, project_folder: Path, is_sub_agent: bool, since: floa
     first = steps[0][0]
     if not is_sub_agent or first < since or (until and make_day(first) >= until):
         return responses, None
-    tool = model = idle = 0.0
+    tool = model = idle = asleep = 0.0
+    cut_off_gaps = 0
     previous = steps[0]
     for step in steps[1:]:
         delta = step[0] - previous[0]
-        if previous[1] == "assistant" and previous[2] not in tool_message_ids:
-            idle += delta
-        elif step[3]:
-            tool += delta
-        elif step[1] == "assistant":
-            model += delta
+        is_tool_gap = not (previous[1] == "assistant" and previous[2] not in tool_message_ids) and step[3]
+        if is_tool_gap:
+            slept = overlap_seconds(sleep.journal, previous[0], step[0])
+            tool += delta - slept
+            asleep += slept
         else:
-            idle += delta
+            slept = overlap_seconds(sleep.any_source, previous[0], step[0])
+            if not slept and step[4]:
+                slept = delta
+                cut_off_gaps += 1
+            asleep += slept
+            if not (previous[1] == "assistant" and previous[2] not in tool_message_ids) and step[1] == "assistant":
+                model += delta - slept
+            else:
+                idle += delta - slept
         previous = step
     meta = read_meta(path)
     role = str(meta.get("agentType") or NO_ROLE).removeprefix(PLUGIN_SKILL_PREFIX)
     session = path.relative_to(project_folder).parts[0]
-    run = AgentRun(role, find_family(first_model), make_week(first), first, project_folder.name, f"{session}/{path.stem}", steps[-1][0] - first, len(call_ids), len(error_ids & call_ids), sum(output_tokens.values()), tool, model, idle)
+    run = AgentRun(role, find_family(first_model), make_week(first), first, project_folder.name, f"{session}/{path.stem}", steps[-1][0] - first, len(call_ids), len(error_ids & call_ids), sum(output_tokens.values()), tool, model, idle, asleep, cut_off_gaps)
     return responses, run
 
 
@@ -1082,15 +1203,16 @@ def make_day(moment: float, /) -> str:
     return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y-%m-%d")
 
 
-def scan_usage_folders(folders: list[Path], cutoff: datetime, until: str, /) -> UsageScan:
+def scan_usage_folders(folders: list[Path], cutoff: datetime, until: str, sleep: Sleep, /) -> UsageScan:
     responses: list[Response] = []
     runs: list[AgentRun] = []
     for folder in folders:
         for path, is_sub_agent in find_usage_files(folder, cutoff):
-            found, run = scan_usage(path, folder, is_sub_agent, cutoff.timestamp(), until)
+            found, run = scan_usage(path, folder, is_sub_agent, cutoff.timestamp(), until, sleep)
             responses.extend(found)
             runs.extend([run] if run else [])
-    return UsageScan(responses, runs)
+    sources = sleep.sources + (["resume text"] if any(run.cut_off_gaps for run in runs) else [])
+    return UsageScan(responses, runs, sources)
 
 
 def format_thinking(responses: list[Response], /) -> list[str]:
@@ -1112,14 +1234,14 @@ def format_run_group(label: str, group: list[AgentRun], /) -> str:
     errors = sum(run.errors for run in group)
     wall = sum(run.wall for run in group) or 1.0
     walls = [run.wall / SECONDS_PER_MINUTE for run in group]
-    split = [100 * sum(getattr(run, field) for run in group) / wall for field in ("tool", "model", "idle")]
-    return f"  {label}: {len(group)} agents, minutes median {statistics.median(walls):.1f} p90 {percentile(walls, P90_SHARE):.1f}, tool calls median {statistics.median(run.calls for run in group):.0f}, errors {errors}/{calls} ({100 * ratio(errors, calls):.0f}%), output tokens median {statistics.median(run.output_tokens for run in group):.0f}, time split tool {split[0]:.0f}% model {split[1]:.0f}% idle {split[2]:.0f}%"
+    split = [100 * sum(getattr(run, field) for run in group) / wall for field in ("tool", "model", "idle", "asleep")]
+    return f"  {label}: {len(group)} agents, minutes median {statistics.median(walls):.1f} p90 {percentile(walls, P90_SHARE):.1f}, tool calls median {statistics.median(run.calls for run in group):.0f}, errors {errors}/{calls} ({100 * ratio(errors, calls):.0f}%), output tokens median {statistics.median(run.output_tokens for run in group):.0f}, time split tool {split[0]:.0f}% model {split[1]:.0f}% idle {split[2]:.0f}% asleep {split[3]:.0f}%"
 
 
 def format_run_stats(runs: list[AgentRun], /) -> list[str]:
     if not runs:
         return ["  nothing found"]
-    lines = ["  time split, share of wall time: tool = tool_use to its tool_result; model = tool_result (or the brief) to the next tool_use; idle = after a turn ended without a tool call, until the next entry, and the remainder"]
+    lines = ["  time split, share of wall time: tool = tool_use to its tool_result; model = tool_result (or the brief) to the next tool_use; idle = after a turn ended without a tool call, until the next entry, and the remainder; asleep = time the computer slept or was off: the journal's spans come out of every bucket; without a journal a machine-wide silence or a cut-off resume comes out of idle and model only"]
     by_role: dict[str, list[AgentRun]] = defaultdict(list)
     by_week: dict[tuple[str, str], list[AgentRun]] = defaultdict(list)
     for run in runs:
@@ -1136,24 +1258,24 @@ def format_run_stats(runs: list[AgentRun], /) -> list[str]:
 
 
 def format_runaways(runs: list[AgentRun], threshold_minutes: float | None, /) -> list[str]:
-    ranked = sorted(runs, key=lambda run: -run.wall)
+    ranked = sorted(runs, key=lambda run: -(run.wall - run.asleep))
     if threshold_minutes is None:
-        lines = [f"  no --runaway-minutes given: the {SLOWEST_LISTED} slowest by wall time"]
+        lines = [f"  no --runaway-minutes given: the {SLOWEST_LISTED} slowest by wall time minus asleep"]
         shown = ranked[:SLOWEST_LISTED]
     else:
-        over = [run for run in ranked if run.wall / SECONDS_PER_MINUTE > threshold_minutes]
-        lines = [f"  {len(over)} agents over {threshold_minutes:g} minutes" + (f", the {MAX_STAT_ROWS} longest shown" if len(over) > MAX_STAT_ROWS else "")]
+        over = [run for run in ranked if (run.wall - run.asleep) / SECONDS_PER_MINUTE > threshold_minutes]
+        lines = [f"  {len(over)} agents over {threshold_minutes:g} minutes awake (wall minus asleep)" + (f", the {MAX_STAT_ROWS} longest shown" if len(over) > MAX_STAT_ROWS else "")]
         shown = over[:MAX_STAT_ROWS]
     if not shown:
         return ["  nothing found"]
-    lines.extend(f"  {minutes(run.wall)} min {run.role} {run.family} {run.project}: model {minutes(run.model)}, tool {minutes(run.tool)}, idle {minutes(run.idle)} min, transcript {run.transcript}" for run in shown)
+    lines.extend(f"  {minutes(run.wall)} min {run.role} {run.family} {run.project}: model {minutes(run.model)}, tool {minutes(run.tool)}, idle {minutes(run.idle)}, asleep {minutes(run.asleep)} min, transcript {run.transcript}" for run in shown)
     return lines
 
 
 def format_usage_sections(usage: UsageScan, scope: str, threshold_minutes: float | None, /) -> list[str]:
     lines = [f"== thinking per model family per week ({scope})"]
     lines.extend(format_thinking(usage.responses))
-    lines.append(f"== sub-agent length per role ({scope})")
+    lines.append(f"== sub-agent length per role ({scope}); sleep from: {', '.join(usage.sleep_sources) or 'nothing found'}")
     lines.extend(format_run_stats(usage.runs))
     lines.append(f"== runaway sub-agents ({scope})")
     lines.extend(format_runaways(usage.runs, threshold_minutes))
@@ -1209,6 +1331,7 @@ def main() -> int:
     parser.add_argument("--until", default="", help="last day excluded (YYYY-MM-DD), for the sub-agent sections")
     parser.add_argument("--compare", default="", help="a date (YYYY-MM-DD): the sub-agent numbers before and after it, side by side")
     parser.add_argument("--all", action="store_true", help="read every folder under ~/.claude/projects for the usage sections (thinking, sub-agent length, runaways), not only this project's")
+    parser.add_argument("--sleep-journal", type=Path, default=None, help="a file of 'START END' ISO times, one asleep span per line, read instead of the system journal (for tests); an empty file means no journal")
     parser.add_argument("--runaway-minutes", type=float, default=None, help="list sub-agents whose wall time is over this many minutes; without it the 10 slowest are listed")
     arguments = parser.parse_args()
     cutoff = datetime.fromisoformat(arguments.since).replace(tzinfo=timezone.utc) if arguments.since else datetime.now(timezone.utc) - timedelta(days=arguments.days)
@@ -1227,7 +1350,8 @@ def main() -> int:
     text_files = find_agent_text_files(project_dir)
     projects_folder = arguments.claude_dir / "projects"
     usage_folders = sorted(path for path in projects_folder.iterdir() if path.is_dir()) if arguments.all and projects_folder.is_dir() else [projects_folder / make_slug(project_dir)]
-    usage = scan_usage_folders(usage_folders, cutoff, arguments.until)
+    sleep = build_sleep(projects_folder, cutoff, arguments.sleep_journal)
+    usage = scan_usage_folders(usage_folders, cutoff, arguments.until, sleep)
     scope = f"all {len(usage_folders)} project folders" if arguments.all else "this project"
     print("\n".join(make_output(project_dir.name, arguments.days, transcripts, scans, notes, installed, log, rhythms, agents, arguments.compare, text_reads, text_files, project_dir, usage, scope, arguments.runaway_minutes)))
     return 0
