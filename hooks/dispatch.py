@@ -22,7 +22,7 @@ ROUTES = {
     "PreToolUse": (
         ("", "progress.py", ""),
         ("SubagentHandback", "report_gate.py", "handback"),
-        ("Bash|Write|Edit|NotebookEdit|Read", "guard.py", ""),
+        ("Bash|Write|Edit|NotebookEdit|Read|Agent|Task", "guard.py", ""),
         ("Bash|Write|Edit|NotebookEdit|Read", "skill_gate.py", ""),
         ("Bash", "commit_gate.py", ""),
     ),

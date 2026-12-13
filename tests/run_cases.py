@@ -1022,6 +1022,33 @@ GUARD_CASES = (
 )
 
 
+def spawn(name: str, subagent_type: object, blocks: bool, text: str = "", /, *, tool: str = "Agent", config: dict | None = None, **options: object) -> Case:
+    tool_input = {"prompt": "do it", "description": "d"} if subagent_type is None else {"prompt": "do it", "description": "d", "subagent_type": subagent_type}
+
+    return Case(name, ("guard.py",), {"tool_name": tool, "tool_input": tool_input}, blocks, text, config, **options)
+
+
+GENERIC_TEXT = "a generic sub-agent"
+GENERIC_CASES = (
+    spawn("generic agent: general-purpose is refused", "general-purpose", True, GENERIC_TEXT),
+    spawn("generic agent: Explore is refused and mapped to scout", "Explore", True, "`Explore` becomes `harness:scout`"),
+    spawn("generic agent: Plan is refused and mapped to planner", "Plan", True, "`Plan` becomes `harness:planner`"),
+    spawn("generic agent: claude is refused", "claude", True, GENERIC_TEXT),
+    spawn("generic agent: no type is refused and mapped to worker", None, True, "or no type becomes `harness:worker`"),
+    spawn("generic agent: an empty type is refused", "", True, GENERIC_TEXT),
+    spawn("generic agent: a type with spaces around it is refused", " Explore ", True, GENERIC_TEXT),
+    spawn("generic agent: the Task tool name is refused too", "general-purpose", True, GENERIC_TEXT, tool="Task"),
+    spawn("generic agent: the refusal names its rule", "Plan", True, "rule: generic_agent"),
+    spawn("generic agent: the refusal says how the owner turns it off", "Plan", True, "guard.block_generic_agents"),
+    spawn("generic agent: a harness role passes", "harness:worker", False),
+    spawn("generic agent: fork passes", "fork", False),
+    spawn("generic agent: claude-code-guide passes", "claude-code-guide", False),
+    spawn("generic agent: a project's own agent passes", "data-checker", False),
+    spawn("generic agent: the off switch lets general-purpose run", "general-purpose", False, config={"guard": {"block_generic_agents": False}}),
+    spawn("generic agent: the owner's file lets an untyped spawn run", None, False, config=None, files=(("data/user.json", '{"guard": {"block_generic_agents": false}}'),)),
+)
+
+
 def read_call(name: str, path: str, blocks: bool, text: str = "", /, **options: object) -> Case:
     event = {"tool_name": "Read", "tool_input": {"file_path": path}}
 
@@ -2622,6 +2649,7 @@ DISPATCH_CASES = (
     dispatched("dispatcher: a plain call passes in silence", "ls", False, is_silent=True),
     dispatched("dispatcher: a crashing hook does not stop the guard", "git reset --hard HEAD~1", True, "failed and let the call run", event={"session_id": SESSION}, files=DISPATCH_CRASH),
     dispatched("dispatcher: a crashing hook lets a plain call through", "ls", False, "failed and let the call run", event={"session_id": SESSION}, files=DISPATCH_CRASH),
+    dispatched("dispatcher: an Agent call reaches the guard", "", True, "rule: generic_agent", event={"tool_name": "Agent", "tool_input": {"prompt": "p", "subagent_type": "Explore"}}),
     Case("dispatcher: the turn hook runs from its event", ("dispatch.py", "Stop"), {"session_id": SESSION}, False, is_silent=True),
 )
 
@@ -3299,7 +3327,7 @@ def main() -> int:
     parser.add_argument("--hooks", type=Path, default=HOOKS, help="the hooks folder to judge")
     parser.add_argument("--threads", type=int, default=JOBS, help="cases at once")
     arguments = parser.parse_args()
-    every = [*COMMIT_CASES, *GUARD_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
+    every = [*COMMIT_CASES, *GUARD_CASES, *GENERIC_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
     cases = [case for case in every if arguments.only in case.name]
     failures = 0
     with ThreadPoolExecutor(arguments.threads) as pool:

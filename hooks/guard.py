@@ -143,8 +143,16 @@ AGENT_RULE = "agent"
 AGENT_DELETE_RULE = "agent_delete"
 BYPASS_RULE = "bypass"
 GIT_SHORTCUT_RULE = "git_shortcut"
+GENERIC_AGENT_RULE = "generic_agent"
+AGENT_TOOLS = frozenset({"Agent", "Task"})
+GENERIC_AGENT_TYPES = frozenset({"", "general-purpose", "explore", "plan", "claude"})
 REMOTE_RULES = frozenset({"denied", "hidden", "delete", AGENT_DELETE_RULE, BYPASS_RULE, GIT_SHORTCUT_RULE, *ASK_RULES})
 MESSAGES = {
+    GENERIC_AGENT_RULE: "a generic sub-agent (`{what}`) has no role skills, and no hook checks its report. Spawn a named role with `subagent_type`: "
+    "`harness:worker` for a change, `harness:scout` for one fact, `harness:planner` to weigh a plan, `harness:researcher` for outside sources, "
+    "`harness:reviewer`, `harness:designer`, `harness:sage`. Map the generic types: `Explore` becomes `harness:scout`, `Plan` becomes `harness:planner`, "
+    "`general-purpose` or no type becomes `harness:worker`. `fork` (inherits this context), `claude-code-guide` and a project's own named agents run. "
+    "The owner turns this off by setting `guard.block_generic_agents` to false in `~/.config/harness/config.json`.",
     "delete": "Agents delete nothing. If this must go, give the owner the command in the chat and say why it is needed; the owner runs it. "
     "Throwaway files stay in `/tmp/harness/<project>/`, which is never cleaned: a fresh run takes a new subfolder.",
     AGENT_DELETE_RULE: "Sub-agents delete nothing. Leave the file; throwaway files stay in `/tmp/harness/<project>/`, and a fresh run takes a new subfolder.",
@@ -240,6 +248,7 @@ class Policy(NamedTuple):
     block_dbt: bool = False
     dbt_dev_targets: tuple[str, ...] = ()
     block_snow: bool = False
+    block_generic_agents: bool = False
     snow_sandbox_connections: tuple[str, ...] = ()
     is_agent: bool = False
 
@@ -270,6 +279,7 @@ def get_policy(cwd: str, /) -> Policy:
         block_dbt=guard.get("block_dbt_targets") is not False,
         dbt_dev_targets=get_names(guard.get("dbt_dev_targets")),
         block_snow=guard.get("block_snow") is not False,
+        block_generic_agents=guard.get("block_generic_agents") is not False,
         snow_sandbox_connections=get_names(guard.get("snow_sandbox_connections")),
     )
 
@@ -2437,9 +2447,30 @@ def commit_looks(event: dict, verdict: WaitVerdict, /) -> None:
         return
 
 
+def get_generic_agent_type(tool_input: dict, /) -> str | None:
+
+    agent_type = tool_input.get("subagent_type")
+    name = agent_type.strip() if isinstance(agent_type, str) else ""
+
+    return (name or "no type") if name.lower() in GENERIC_AGENT_TYPES else None
+
+
+def refuse_generic_agent(event: dict, tool_input: dict, cwd: str, /) -> int:
+
+    what = get_generic_agent_type(tool_input)
+    if what is None or not get_policy(cwd).block_generic_agents:
+        return 0
+    print(f"Blocked by the harness guard (rule: {GENERIC_AGENT_RULE}): {MESSAGES[GENERIC_AGENT_RULE].format(what=what)}", file=sys.stderr)
+    append_refusal_log(event, [GENERIC_AGENT_RULE])
+
+    return 2
+
+
 def judge_call(event: dict, /) -> int:
     tool_input = event.get("tool_input") or {}
     cwd = event.get("cwd") or os.getcwd()
+    if event.get("tool_name") in AGENT_TOOLS:
+        return refuse_generic_agent(event, tool_input, cwd)
     if event.get("tool_name") == "Read":
         return refuse_read(tool_input, cwd, is_agent=bool(event.get("agent_id"))) or cap_spill_read(tool_input)
     policy = get_policy(cwd)._replace(is_agent=bool(event.get("agent_id")))

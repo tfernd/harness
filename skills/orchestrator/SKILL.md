@@ -52,8 +52,8 @@ change to a public contract waits for the owner's yes.
 | `reviewer` | sonnet | read-only; reads code against its spec (`harness:review`), never the author |
 | `sage` | fable | read-only; a deep look at a project or area for the few findings that matter most; costly, so only before a big change, a release or "what is wrong here?" |
 
-Spawn a role by name: a generic agent (`general-purpose`, `Explore`, `Plan`, no type) has no role skills, and no hook
-checks its report. The read-only roles stay because their tool limits are real boundaries.
+Spawn a role by name: the guard refuses a generic agent (`general-purpose`, `Explore`, `Plan`, `claude`, no type), which has
+no role skills and whose report no hook checks; `Explore` maps to `scout`, `Plan` to `planner`, `general-purpose` to `worker`. The read-only roles stay because their tool limits are real boundaries.
 
 The table's model is each role's cheap default, set in `agents/<name>.md` (`model:`; change this table in the same
 edit). Pick the model per spawn by how hard the unit is, with the Agent tool's `model`, and say why in the Role line:
