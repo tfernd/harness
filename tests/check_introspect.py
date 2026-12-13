@@ -149,6 +149,13 @@ def run_script(root: Path, /, *extra: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
+def build_chain_project(root: Path, /) -> None:
+    slug = "".join(char if char.isalnum() else "-" for char in str(root / "proj"))
+    folder = root / "claude" / "projects" / slug
+    chained = 'uptime && ls; git add a.py && git commit -m "x"'
+    write_lines(folder / "main.jsonl", [make_call("k1", chained, 1), make_refusal("k1", COMMIT_TEXT, 1)])
+
+
 def make_root() -> Path:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(dir=SCRATCH, prefix="introspect-"))
@@ -286,6 +293,10 @@ def main() -> int:
     failures += check("guard rule split main and sub-agent", "4 x project files change through the Edit and Write tools  (main 1, sub-agent 3)" in out, out)
     failures += check("old refusal outside the window is not counted", "guard and commit refusals: 7" in out, out)
     failures += check("commit rule counted", "1 x commit rule: the subject is too long  (main 1, sub-agent 0)" in out, out)
+    chain = make_root()
+    build_chain_project(chain)
+    chain_out = run_script(chain).stdout
+    failures += check("a commit refusal's sample starts at the git commit part", '… git commit -m "x"' in chain_out and "e.g. uptime" not in chain_out, chain_out)
     failures += check("samples are the refused calls", "e.g. echo 0 > f0.txt" in out, out)
     failures += check("repeat of one rule in one transcript is friction", "main: 3 x project files change" in out or "agent-ag: 3 x project files change" in out, out)
     failures += check("retries over the threshold are friction", "4 refusals of project files change through the Edit and Write tools followed by a near-identical retry" in out, out)

@@ -213,6 +213,25 @@ def cut(text: str, /, *, limit: int = SAMPLE_CHARS) -> str:
     return one_line[:limit]
 
 
+SEGMENT_SEPARATOR_PATTERN = re.compile(r"&&|\|\||[;|\n]")
+COMMIT_SEGMENT_PATTERN = re.compile(r"\s*(git\s+(commit|tag)|gh\s+(pr|api))\b")
+BACKTICK_PATTERN = re.compile(r"`([^`]+)`")
+
+
+def make_sample(signature: str, refusal_text: str, /) -> str:
+    starts = [0] + [match.end() for match in SEGMENT_SEPARATOR_PATTERN.finditer(signature)]
+    tails = [signature[start:] for start in starts]
+    heads = [SEGMENT_SEPARATOR_PATTERN.split(tail, maxsplit=1)[0] for tail in tails]
+    if refusal_text.startswith(COMMIT_PREFIX):
+        chosen = next((index for index, head in enumerate(heads) if COMMIT_SEGMENT_PATTERN.match(head)), 0)
+    else:
+        tokens = [token.strip() for token in BACKTICK_PATTERN.findall(refusal_text) if token.strip()]
+        chosen = next((index for token in tokens for index, head in enumerate(heads) if token in head), 0)
+    if chosen == 0:
+        return cut(signature)
+    return "… " + cut(tails[chosen], limit=SAMPLE_CHARS - 2)
+
+
 def make_slug(project_dir: Path, /) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", str(project_dir))
 
@@ -379,7 +398,7 @@ def scan_transcript(path: Path, cutoff: datetime, /) -> Scan:
                     continue
                 name, signature = calls.get(str(block.get("tool_use_id")), ("", ""))
                 key = make_rule_key(refusal_text)
-                refusals.append({"rule": key.rule, "search": key.search, "sample": cut(signature), "is_sub_agent": is_sub, "is_retried": False, "where": make_where(path, entry), "time": str(entry.get("timestamp", ""))})
+                refusals.append({"rule": key.rule, "search": key.search, "sample": make_sample(signature, refusal_text), "is_sub_agent": is_sub, "is_retried": False, "where": make_where(path, entry), "time": str(entry.get("timestamp", ""))})
                 watches.append({"index": len(refusals) - 1, "name": name, "signature": signature, "left": RETRY_WINDOW_CALLS})
             if isinstance(block.get("text"), str) or isinstance(block.get("content"), str):
                 raw = str(block.get("text") or block.get("content"))
