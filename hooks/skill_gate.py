@@ -377,14 +377,43 @@ def make_context(missing: dict[str, str], plugin: Path, /) -> str:
             pieces.append(piece)
             used += len(piece)
         else:
-            notes.append(f"Harness skill note: {skill} applies to this call ({action}); its text was not given here, so read it with the Skill tool if you have one.")
+            notes.append(f"Harness skill note: {skill} applies to this call ({action}); its text was not given here, so {get_load_advice(skill, plugin)}.")
 
     return "\n\n".join([*pieces, *notes])
 
 
-def make_read_notes(notes: dict[str, str], /) -> str:
+def get_skill_path(skill: str, plugin: Path, /) -> Path:
 
-    lines = [f"Harness skill note: this call is {action}; load {skill} with the Skill tool before editing it." for skill, action in notes.items()]
+    return plugin / "skills" / normalize(skill) / "SKILL.md"
+
+
+def has_model_invocation_off(skill: str, plugin: Path, /) -> bool:
+
+    path = get_skill_path(skill, plugin)
+    try:
+        head = path.read_text().split("\n---\n", 1)[0]
+    except OSError:
+        return False
+
+    return bool(re.search(r"^disable-model-invocation:\s*true\s*$", head, re.M))
+
+
+def get_load_advice(skill: str, plugin: Path, /) -> str:
+
+    if has_model_invocation_off(skill, plugin):
+        return f"Read {get_skill_path(skill, plugin)}"
+
+    return "read it with the Skill tool if you have one"
+
+
+def make_read_notes(notes: dict[str, str], plugin: Path, /) -> str:
+
+    lines = []
+    for skill, action in notes.items():
+        if has_model_invocation_off(skill, plugin):
+            lines.append(f"Harness skill note: this call is {action}; Read {get_skill_path(skill, plugin)} before editing it ({skill} cannot be loaded with the Skill tool; its text also arrives with your first edit).")
+        else:
+            lines.append(f"Harness skill note: this call is {action}; load {skill} with the Skill tool before editing it.")
 
     return "\n".join(lines)
 
@@ -411,7 +440,7 @@ def main() -> int:
     missing = {skill: action for skill, action in unseen.items() if normalize(skill) not in loaded}
     full = {skill: action for skill, action in missing.items() if not action.startswith(READING_PREFIX) and claim_marker(folder, skill, FULL_KIND)}
     notes = {skill: action for skill, action in missing.items() if action.startswith(READING_PREFIX) and claim_marker(folder, skill, NOTE_KIND)}
-    text = "\n\n".join(piece for piece in (make_context(full, get_plugin_root()) if full else "", make_read_notes(notes)) if piece)
+    text = "\n\n".join(piece for piece in (make_context(full, get_plugin_root()) if full else "", make_read_notes(notes, get_plugin_root())) if piece)
     if text:
         print(json.dumps(make_note_output(text)))
 

@@ -125,6 +125,7 @@ PIPEFAIL_TEST_FOLDER = "tests/"
 PIPEFAIL_KEPT_OPTION = "-m"
 EARLY_GREP_OPTION = r"(?![^;&|\n]*?\s(?:-[A-Za-z]*[qlLm]|--quiet|--silent|--max-count|--files-with-matches|--files-without-match))"
 PIPEFAIL_READERS = rf"tail|grep{EARLY_GREP_OPTION}"
+GREP_STAGE = re.compile(r"\|&?[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:\S*/)?grep(?=$|[\s;&|)])")
 PIPE_INTO_READER = re.compile(
     rf"(?:[ \t]+(?:\d*>&\d+|&?\d*>>?[ \t]*[^\s;&|()<>]+))*[ \t]*\|&?[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:\S*/)?(?:{PIPEFAIL_READERS})(?=$|[\s;&|)])"
 )
@@ -2168,7 +2169,8 @@ def get_rewrite(breaches: list[str], tool_input: dict, findings: Findings, cwd: 
     changed = {**tool_input, "command": command} if command != original else dict(tool_input)
     if PIPEFAIL_RULE in breaches:
         changed = {**changed, "command": PIPEFAIL_PREFIX + changed["command"]}
-        notes.append(f"The harness guard changed this call: {MESSAGES[PIPEFAIL_RULE]}")
+        if GREP_STAGE.search(changed["command"]):
+            notes.append(f"The harness guard changed this call: {MESSAGES[PIPEFAIL_RULE]}")
 
     return Rewrite(changed, notes, [])
 

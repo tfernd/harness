@@ -1829,6 +1829,8 @@ TURN_CASES = (
         calls=BUSY_CALLS,
         transcript=(assistant({"type": "text", "text": PROGRESS}), {"type": "user", "message": {"content": [{"type": "text", "text": FULL_STATUS}]}}),
     ),
+    Case("add records no line for a read-only command", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": "rg -n x src | head"}}, False, config={}, not_wrote=(CALLS_FILE, "Bash")),
+    turn("a turn that only read through Bash is held for no status", "done", False, calls=[], config={}),
     turn("a progress note keeps the count", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1"), wrote=(CALLS_FILE, "Agent"), config={}),
     turn("a progress note marks the status as due", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1"), wrote=(DEFERRED_FILE, "1")),
     turn("the status empties the count", FULL_STATUS, False, calls=BUSY_CALLS, not_wrote=(CALLS_FILE, "Agent")),
@@ -2615,7 +2617,7 @@ def dispatched(name: str, command: str, blocks: bool, text: str = "", /, *, even
 DISPATCH_CASES = (
     dispatched("dispatcher: a guard refusal still refuses", "git reset --hard HEAD~1", True, "history"),
     dispatched("dispatcher: the commit rule still refuses", "git commit -m 'bad title'", True, "commit rule", git=("git init -q",)),
-    dispatched("dispatcher: a changed command and its note arrive together", "uv run pytest -q | tail -5", False, "set -o pipefail", updated={"command": "set -o pipefail; uv run pytest -q | tail -5"}, context="put in front"),
+    dispatched("dispatcher: a changed command and its note arrive together", "uv run pytest -q | grep FAIL", False, "set -o pipefail", updated={"command": "set -o pipefail; uv run pytest -q | grep FAIL"}, context="put in front"),
     dispatched("dispatcher: a refusal still prints what earlier hooks collected", "git reset --hard HEAD~1", True, "Agent progress", event={"session_id": SESSION}, files=((PROGRESS_FILE, FIRST),)),
     dispatched("dispatcher: a plain call passes in silence", "ls", False, is_silent=True),
     dispatched("dispatcher: a crashing hook does not stop the guard", "git reset --hard HEAD~1", True, "failed and let the call run", event={"session_id": SESSION}, files=DISPATCH_CRASH),
@@ -2631,6 +2633,9 @@ def pipefail(name: str, command: str, fixed: str | None, /, *, agent: bool = Fal
     event = {"tool_name": "Bash", "tool_input": tool_input, **({"agent_id": "agent-case1"} if agent else {})}
     if fixed is None:
         return Case(name, ("guard.py",), event, False, config=config, is_unchanged=True, lacks=PIPEFAIL_NOTE)
+
+    if "grep" not in command:
+        return Case(name, ("guard.py",), event, False, config=config, updated={"command": fixed}, lacks=PIPEFAIL_NOTE)
 
     return Case(name, ("guard.py",), event, False, "set -o pipefail", config, updated={"command": fixed}, context="put in front")
 
@@ -3264,9 +3269,11 @@ GATE_SKILL = '"Harness skill text: harness:code-python'
 GATE_PRIOR_EDIT = ((("skill_gate.py",), GATE_SESSION_EDIT),)
 GATE_PRIOR_READ = ((("skill_gate.py",), GATE_SESSION_READ),)
 SESSION_GATE_CASES = (
-    skill_gate("skill gate: a Read gives one line naming the skill, not its text", "app.py", True, "load harness:code-python with the Skill tool before editing", event=READ_APP, lacks="Harness skill text:"),
+    skill_gate("skill gate: a Read gives one line naming the skill's file, not its text", "app.py", True, "skills/code-python/SKILL.md before editing it", event=READ_APP, lacks="Harness skill text:", context_lacks="with the Skill tool before"),
+    skill_gate("skill gate: a Read of a skill open to the model still points at the Skill tool", "app.py", True, "load harness:code-python with the Skill tool before editing", event=READ_APP, plugin_root="project/plug", files=(("plug/skills/code-python/SKILL.md", "---\nname: code-python\ndescription: d\n---\nBODY\n"),), lacks="Harness skill text:"),
+    skill_gate("skill gate: an over-budget note names the file, not the Skill tool", "app.py", True, "Read ", context_lacks="Skill tool", plugin_root="project/plug", files=(("plug/skills/code-python/SKILL.md", "---\nname: code-python\ndisable-model-invocation: true\n---\nPYBODY " + BIG_BODY + "\n"), ("plug/skills/code-js/SKILL.md", "---\nname: code-js\ndisable-model-invocation: true\n---\nJSBODY " + BIG_BODY + "\n")), config=PY_JS_CONFIG),
     skill_gate("skill gate: an edit still gives the full text", "app.py", True, "Harness skill text: harness:code-python"),
-    shell_gate("skill gate: a terminal read gives the one line, not the text", "cat app.py", True, "load harness:code-python", lacks="Harness skill text:"),
+    shell_gate("skill gate: a terminal read gives the one line, not the text", "cat app.py", True, "harness:code-python", lacks="Harness skill text:"),
     shell_gate("skill gate: a command route gives the full text", "aws s3 ls", True, "Harness skill text: harness:aws-cli", config=None),
     skill_gate("skill gate: two edits in one session give the text once", "app.py", False, event={"session_id": SESSION}, before=GATE_PRIOR_EDIT),
     skill_gate("skill gate: two Reads in one session give the line once", "app.py", False, event=GATE_SESSION_READ, before=GATE_PRIOR_READ),
