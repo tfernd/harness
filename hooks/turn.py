@@ -19,8 +19,10 @@ from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, ha
 from skill_gate import get_written_project_files
 
 STATUS_LINES = ("I decided", "Waiting on you")
-MAX_REPLY_LINES = 30
-STATUS_LABEL = re.compile(r"^[\s>*_-]*([A-Za-z][A-Za-z ]{0,30}?)[*_]*\s*:")
+TLDR_LABEL = "TL;DR"
+TLDR_AFTER_LINES = 30
+STATUS_LABEL = re.compile(r"^[\s>*_#-]*([A-Za-z][A-Za-z; ]{0,30}?)[*_]*\s*(?::|$)")
+HEADING_LINE = re.compile(r"^#{1,6}\s")
 APP_PROMPT = re.compile(r"<task-notification>|<agent-message ")
 APP_PROMPT_HEAD = 600
 NOTIFICATION = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>[\s\S]*?<status>([^<]+)</status>")
@@ -29,7 +31,7 @@ INTERIM_NOTICE = re.compile(r"is waiting on its own background work|has not repo
 FINISHED_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 AGENTS_LABEL = "Agents"
-SECTION_LABELS = frozenset(label.lower() for label in (*STATUS_LINES, AGENTS_LABEL, "Not proven"))
+SECTION_LABELS = frozenset(label.lower() for label in (*STATUS_LINES, TLDR_LABEL, AGENTS_LABEL, "Not proven"))
 COLOUR_MARKS = "\U0001f7e2\U0001f7e1\U0001f534⚪\U0001f7e5\U0001f7e7\U0001f7e8\U0001f7e9\U0001f7e6\U0001f7ea⬜"
 SQUARE_MARKS = "\U0001f7e5\U0001f7e7\U0001f7e8\U0001f7e9\U0001f7e6\U0001f7ea⬜"
 TABLE_ROW_MARKS = re.compile(rf"^[ \t]*\|.*[{COLOUR_MARKS}█░●○◆]", re.M)
@@ -40,11 +42,11 @@ FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 DRAWING_MARKS = re.compile("[─-╿▶▼●○◆×█░]")
 WIDGET_TOOL_PART = "show_widget"
 CHART_TOOL = "mcp__easel__chart"
-PICTURE_HOLD = "the turn ran agents, so the status opens with one picture: a table with coloured marks (🟢 🟡 🔴 or squares 🟥 🟨 🟩), solid bars, a fenced line drawing or a widget (harness:visuals); add it and stop again"
-ANSWER_PICTURE_HOLD = "the reply reports, compares, plans or explains with a list, a heading, a table or several paragraphs and no picture, so it opens with one visual (a table with coloured squares 🟥 🟨 🟩, solid bars, a metro line, a fenced drawing or a widget; harness:visuals); add it and stop again"
-LONG_HOLD = "the reply runs {count} lines and the owner reads one screen, {limit} lines at most: keep the bold first line, one picture and the status lines, and move the detail to a file under ~/.local/state/harness/<project>/, named by its path; stop again"
+PICTURE_FORMS = "a status table with 🟥 🟨 🟩 in its rows, solid bars like `████░░ 4 of 6`, or a metro line ●━━◆━━○ in a fence (all forms: harness:visuals)"
+PICTURE_HOLD = f"the turn ran agents, so the status holds one picture: {PICTURE_FORMS}; add it and stop again"
+ANSWER_PICTURE_HOLD = f"the reply reports, compares, plans or explains with a list, a heading, a table or several paragraphs and no picture, so it holds one: {PICTURE_FORMS}; add it and stop again"
+TLDR_HOLD = "the reply runs {count} lines with no TL;DR after its last heading: keep the text, and end it with a block that opens with a \"TL;DR:\" line (the answer in one line), then the big picture (a metro line or a status table), then the status lines; stop again"
 REPORT_LINE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
-VISUALS_SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "visuals" / "SKILL.md"
 
 
 class StatePaths(NamedTuple):
@@ -143,11 +145,41 @@ def get_last_message(event: dict, transcript: list[dict], /) -> str:
     return message
 
 
-def get_labels(message: str, /) -> set[str]:
+def get_turn_text(event: dict, transcript: list[dict], /) -> str:
 
-    matches = [STATUS_LABEL.match(line) for line in message.splitlines()]
+    texts: list[str] = []
+    for line in reversed(transcript):
+        content = line.get("message", {}).get("content")
+        is_prompt = line.get("type") == "user" and isinstance(content, str) and not line.get("isMeta")
+        if is_prompt:
+            break
+        if line.get("type") == "assistant" and isinstance(content, list):
+            texts += [block.get("text") for block in reversed(content) if isinstance(block, dict) and block.get("type") == "text" and block.get("text")]
 
-    return {match.group(1).strip().lower() for match in matches if match}
+    ordered = list(reversed(texts))
+    last = str(event.get("last_assistant_message") or "")
+    if last.strip() and (not ordered or ordered[-1].strip() != last.strip()):
+        ordered.append(last)
+
+    return "\n\n".join(ordered)
+
+
+def get_label_positions(message: str, /) -> dict[str, int]:
+
+    positions: dict[str, int] = {}
+    for index, line in enumerate(message.splitlines()):
+        match = STATUS_LABEL.match(line)
+        if match:
+            positions[match.group(1).strip().lower()] = index
+
+    return positions
+
+
+def get_last_heading(message: str, /) -> int:
+
+    headings = [index for index, line in enumerate(message.splitlines()) if HEADING_LINE.match(line) and line.lstrip("# ").rstrip(" :*").lower() not in SECTION_LABELS]
+
+    return headings[-1] if headings else -1
 
 
 def get_agents_section(message: str, /) -> str:
@@ -208,18 +240,6 @@ def has_work(call_lines: list[str], /) -> bool:
     return any(line.split("\t", 1)[0] in EDIT_TOOLS | AGENT_TOOLS or line.startswith("Bash\t") for line in call_lines)
 
 
-def read_visuals_guidance() -> str:
-
-    try:
-        text = VISUALS_SKILL_PATH.read_text()
-    except OSError:
-        return ""
-    parts = text.split("---", 2)
-    body = parts[2].strip() if text.startswith("---") and len(parts) == 3 else text.strip()
-
-    return f"\nThe visuals skill, so it needs no load:\n{body}" if body else ""
-
-
 def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
 
     tool_names = [line.split("\t", 1)[0] for line in call_lines]
@@ -248,10 +268,10 @@ def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
     if count_running_agents([*transcript, notice]) > 0:
         return ""
     lines = "; ".join(f"{name}: ..." for name in STATUS_LINES)
-    lead = "This wake ends the work the last turn left running, so the closing status opens with one bold line and one picture (a table with coloured marks, 🟢 🟡 🔴 or squares 🟥 🟨 🟩, solid bars, a fenced line drawing or a widget) and ends with these lines: "
-    tail = f'{lines}, plus "{AGENTS_LABEL}:" with one line per agent; {MAX_REPLY_LINES} lines at most in all, detail in a file; write them in the one message you end on, so the turn is not held for them.'
+    lead = f"This wake ends the work the last turn left running, so write the closing status now: the full text, as long as it needs, then a last block with one picture of the big picture ({PICTURE_FORMS}) and these lines: "
+    tail = f'{lines}, plus "{AGENTS_LABEL}:" with one line per agent and, when the reply is long, a "{TLDR_LABEL}:" line opening the block; write them in the one message you end on, so the turn is not held for them.'
 
-    return lead + tail + read_visuals_guidance()
+    return lead + tail
 
 
 def has_agent_call_anywhere(call_lines: list[str], /) -> bool:
@@ -270,13 +290,15 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     is_due = has_work(call_lines)
     transcript = read_transcript(event.get("transcript_path") or "")
     raw_message = get_last_message(event, transcript)
+    turn_text = get_turn_text(event, transcript)
     message = "\n".join(get_unfenced_lines(raw_message))
     picture_path = get_state_path(session, "picture")
     hard: list[str] = []
     soft: list[str] = []
     is_deferred = False
-    labels = get_labels(message)
-    missing = [name for name in settings.get("lines", STATUS_LINES) if name.lower() not in labels]
+    positions = get_label_positions(message)
+    last_heading = get_last_heading(message)
+    missing = [name for name in settings.get("lines", STATUS_LINES) if positions.get(name.lower(), -1) <= last_heading]
     if is_due:
         if missing and (count_running_agents(transcript) > 0 or has_pending_job_of_agent(event)):
             is_deferred = True
@@ -284,33 +306,34 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
         elif missing:
             hard.append(
                 f'the turn ran agents or changed files, so the reply ends with the status lines '
-                f'{"; ".join(f"{name}: ..." for name in missing)}, each "nothing" when empty, after one bold line and one picture (harness:visuals)'
+                f'{"; ".join(f"{name}: ..." for name in missing)}, after its last heading, each "nothing" when empty (harness:visuals)'
             )
     if (is_due or not missing) and not is_deferred:
         soft += check_agents(message, all_call_lines)
         has_agent_call = any(line.split("\t", 1)[0] in AGENT_TOOLS for line in all_call_lines)
-        if has_agent_call and not missing and not has_picture(raw_message, call_lines):
+        if has_agent_call and not missing and not has_picture(turn_text, call_lines):
             if picture_path.exists():
-                soft.append("the status has no picture; open a big status with one (harness:visuals)")
+                soft.append("the status has no picture; give a big status one (harness:visuals)")
             else:
                 write_atomic(picture_path, "1")
-                hard.append(PICTURE_HOLD + read_visuals_guidance())
+                hard.append(PICTURE_HOLD)
     if not hard and not is_deferred and not has_agent_call_anywhere(all_call_lines) and raw_message.strip():
-        if is_report_shape(raw_message) and not has_picture(raw_message, call_lines):
+        if is_report_shape(raw_message) and not has_picture(turn_text, call_lines):
             if picture_path.exists():
-                soft.append("the reply has no picture; open a report, comparison or plan with one (harness:visuals)")
+                soft.append("the reply has no picture; give a report, comparison or plan one (harness:visuals)")
             else:
                 write_atomic(picture_path, "1")
-                hard.append(ANSWER_PICTURE_HOLD + read_visuals_guidance())
-    limit = settings.get("max_lines", MAX_REPLY_LINES)
-    count = count_lines(raw_message)
+                hard.append(ANSWER_PICTURE_HOLD)
+    limit = settings.get("tldr_lines", TLDR_AFTER_LINES)
+    count = count_lines(turn_text)
     long_path = get_state_path(session, "long")
-    if isinstance(limit, int) and 0 < limit < count and not is_deferred:
+    has_tldr = positions.get(TLDR_LABEL.lower(), -1) > last_heading
+    if isinstance(limit, int) and 0 < limit < count and not has_tldr and not is_deferred:
         if long_path.exists():
-            soft.append(f"the reply runs {count} lines, over the {limit} the owner reads at once")
+            soft.append(f"the reply runs {count} lines with no TL;DR at its end")
         else:
             write_atomic(long_path, "1")
-            hard.append(LONG_HOLD.format(count=count, limit=limit))
+            hard.append(TLDR_HOLD.format(count=count))
     held = "\n".join(hard)
     previous = blocks_path.read_text() if blocks_path.exists() else ""
     if hard and held != previous:

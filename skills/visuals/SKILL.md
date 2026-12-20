@@ -5,7 +5,7 @@ description: Showing the owner complex work as a picture before the text. Load b
 
 # Visuals
 
-The visual comes first so the owner gets the point before reading. It replaces the text it shows, not adds to it: one picture per reply, two at most, since a stack of pictures is a wall again. Detail beyond one screen goes in a file, named by its path. Design rules: `harness:design`.
+The text runs as long as it needs; the owner gets the point from the picture and the TL;DR. A short reply opens with its picture. A long one keeps its pictures where they explain, and ends with a TL;DR block that holds the big picture. Design rules: `harness:design`.
 
 ## When
 
@@ -186,7 +186,7 @@ CI green?
 
 ## Order in the message
 
-One bold line, the visual, then the status lines (`harness:orchestrator`, "The closing status").
+A short reply: the visual, then the text. A long reply: the text with its pictures, then the TL;DR block last (`harness:orchestrator`, "The closing status").
 
 ## What no tool checks
 

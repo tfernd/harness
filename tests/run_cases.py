@@ -1739,7 +1739,7 @@ CARRIED_FILE = f"data/turns/{SESSION}.carried"
 LONG_FILE = f"data/turns/{SESSION}.long"
 LONG_REPLY = "\n".join(f"line {number}" for number in range(31))
 BULLETED = "Here is what is open:\n\n- the parser fails on tabs\n- the gate is slow\n"
-SAME_HOLD = 'the turn ran agents or changed files, so the reply ends with the status lines I decided: ...; Waiting on you: ..., each "nothing" when empty, after one bold line and one picture (harness:visuals)'
+SAME_HOLD = 'the turn ran agents or changed files, so the reply ends with the status lines I decided: ...; Waiting on you: ..., after its last heading, each "nothing" when empty (harness:visuals)'
 TURN_CASES = (
     turn("the status is read from the transcript when the event has none", "", False, calls=BUSY_CALLS, transcript=(assistant({"type": "text", "text": FULL_STATUS}),)),
     turn("a plain question after a turn that left agents running needs no status", "Plain answer.", False, lacks="I decided", files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
@@ -1755,11 +1755,18 @@ TURN_CASES = (
     turn("a turn whose running shell belongs to an agent is held for the status", PROGRESS, True, "I decided", calls=["Edit"], extra={"background_tasks": [shell_task("x", "running")]}, files=((JOBS_FILE, f"x\t{TASK_OUTPUT}\tagent-other\t1\t1\n"),)),
     turn("a bold status line counts", FULL_STATUS.replace("I decided:", "**I decided:**").replace("Waiting on you:", "**Waiting on you**:"), False, lacks="I decided", calls=["Edit"]),
     turn("a status word inside a sentence is not the status line", FULL_STATUS.replace("I decided:", "Then I decided:"), True, "I decided", calls=["Edit"]),
-    turn("a reply over the line limit is held once", LONG_REPLY, True, "one screen", wrote=(LONG_FILE, "1")),
-    turn("a reply at the line limit passes", "\n".join(LONG_REPLY.splitlines()[:30]), False, lacks="the reply runs"),
-    turn("a long reply held before passes with a note", LONG_REPLY, False, "over the 30", files=((LONG_FILE, "1"),)),
-    turn("blank lines do not count toward the line limit", "\n\n".join(LONG_REPLY.splitlines()[:30]), True, "opens with one visual", lacks="the reply runs"),
-    turn("max_lines 0 turns the line limit off", LONG_REPLY, False, lacks="the reply runs", config={"stop": {"max_lines": 0}}),
+    turn("a long reply with no TL;DR is held once", LONG_REPLY, True, "no TL;DR", wrote=(LONG_FILE, "1")),
+    turn("a long reply that ends with a TL;DR passes", LONG_REPLY + "\n**TL;DR:** all of it", False, lacks="no TL;DR"),
+    turn("a TL;DR above the last heading does not count", "TL;DR: all of it\n## More\n" + LONG_REPLY, True, "no TL;DR"),
+    turn("a reply at the line limit needs no TL;DR", "\n".join(LONG_REPLY.splitlines()[:30]), False, lacks="no TL;DR"),
+    turn("a long reply held before passes with a note", LONG_REPLY, False, "no TL;DR at its end", files=((LONG_FILE, "1"),)),
+    turn("blank lines do not count toward the line limit", "\n\n".join(LONG_REPLY.splitlines()[:30]), True, "and no picture", lacks="no TL;DR"),
+    turn("tldr_lines 0 turns the TL;DR check off", LONG_REPLY, False, lacks="no TL;DR", config={"stop": {"tldr_lines": 0}}),
+    turn("a turn split over messages counts every message", "\n".join(LONG_REPLY.splitlines()[15:]), True, "no TL;DR", transcript=(assistant({"type": "text", "text": "\n".join(LONG_REPLY.splitlines()[:15])}),)),
+    turn("status lines above the last heading are missing", "| a | 🟢 |\nI decided: nothing\nWaiting on you: nothing\n## Details\nmore", True, "after its last heading", calls=["Edit"]),
+    turn("an Agents heading after the status lines does not count as the last heading", FULL_STATUS + "\n## Agents\n- old agent: done", False, lacks="after its last heading", calls=["Edit"]),
+    turn("a picture earlier in the turn counts", BULLETED, False, lacks="no picture", transcript=(assistant({"type": "text", "text": "| a | 🟩 |"}),)),
+    turn("a picture from before the owner's last prompt does not count", BULLETED, True, "and no picture", transcript=(assistant({"type": "text", "text": "| a | 🟩 |"}), {"type": "user", "message": {"content": "next question"}})),
     turn("a turn deferred again keeps the agents carried from before", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1"), files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(CARRIED_FILE, "Old agent")),
     turn("a transcript line that is no object is skipped", "", False, transcript=(12, assistant({"type": "text", "text": "Done."}))),
     turn("a last line that is a tool call does not crash", "", False, transcript=(assistant({"type": "text", "text": "Done."}), assistant({"type": "tool_use", "id": "t", "name": "Bash", "input": {}}))),
@@ -1777,8 +1784,8 @@ TURN_CASES = (
     turn("a widget call in the turn counts as the picture", STATUS_LINES, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__x__show_widget"]),
     turn("a chart call in the turn counts as the picture", STATUS_LINES, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__easel__chart"]),
     turn("the second stop with no picture passes with a note", STATUS_LINES, False, "has no picture", calls=BUSY_CALLS, files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
-    turn("a status with headings and no agent call is held for a picture", STATUS_LINES, True, "opens with one visual", calls=["Edit", "Edit", "Edit"], wrote=(f"data/turns/{SESSION}.picture", "1")),
-    turn("a bulleted answer with no picture and no agent call is held once", BULLETED, True, "opens with one visual", wrote=(f"data/turns/{SESSION}.picture", "1")),
+    turn("a status with headings and no agent call is held for a picture", STATUS_LINES, True, "and no picture, so it holds one", calls=["Edit", "Edit", "Edit"], wrote=(f"data/turns/{SESSION}.picture", "1")),
+    turn("a bulleted answer with no picture and no agent call is held once", BULLETED, True, "and no picture, so it holds one", wrote=(f"data/turns/{SESSION}.picture", "1")),
     turn("the second stop of a bulleted answer passes with the note", BULLETED, False, "the reply has no picture", files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
     turn("a one-paragraph answer passes", "The hook reads the last message and nothing else, so it is cheap.", False, lacks="visual"),
     turn("a bulleted answer opening with a coloured table passes", "| | part |\n|---|---|\n| 🟩 | all |\n\n" + BULLETED, False, lacks="visual"),
@@ -1787,7 +1794,7 @@ TURN_CASES = (
     turn("a deferred status is not judged for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1")),
     turn("a wake turn with carried agent calls and a status with no picture is held", STATUS_LINES, True, "one picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(f"data/turns/{SESSION}.picture", "1")),
     turn("a wake turn with carried agent calls and a coloured status passes", FULL_STATUS, False, lacks="picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("the picture hold carries the visuals skill's own text", STATUS_LINES, True, "a stack of pictures is a wall again", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
+    turn("the picture hold names the forms, not the whole skill", STATUS_LINES, True, "all forms: harness:visuals", lacks="Which Markdown form", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
     turn("a deferred turn with carried agent calls is not held for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1"), files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
     turn("a soft check alone gives a note and no hold", FULL_STATUS, False, "Note, the turn is not held", calls=["Agent\tAudit the parser", "Edit", "Edit"], lacks="decision"),
     turn("a soft check alone ends the turn as passed", FULL_STATUS, False, calls=["Agent\tAudit the parser", "Edit", "Edit"], files=((BLOCKS_FILE, "an older check"),), not_wrote=(CALLS_FILE, "Agent")),
@@ -1899,7 +1906,7 @@ TURN_CASES = (
     ),
     turn("the hold says a reply that changes nothing is let through", PROGRESS, True, "A reply that leaves the same checks open is let through", calls=BUSY_CALLS),
     turn("the fall-through note says the turn was let through with the same checks", PROGRESS, False, "let through with the same checks open", calls=BUSY_CALLS, files=((BLOCKS_FILE, SAME_HOLD),)),
-    Case("a wake that delivers the last agent's result gets the picture and headings guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="the closing status opens with one bold line", context_lacks="zzz-none"),
+    Case("a wake that delivers the last agent's result gets the picture and headings guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="write the closing status now", context_lacks="zzz-none"),
     Case("a wake that names the headings in its guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="I decided: ...; Waiting on you: ..."),
     Case("a wake with another agent still running gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("b9", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
     Case("an owner prompt gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": "what is the status?", "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
@@ -2095,7 +2102,7 @@ def stale(name: str, text: str = "", /, *, plugin_root: str = CACHED_ROOT, **opt
     return context(name, {"hook_event_name": "UserPromptSubmit", "session_id": SESSION}, text, plugin_root=plugin_root, home="home", **options)
 
 
-PROMPT_CUE = "open it with one visual"
+PROMPT_CUE = "it holds one visual"
 CUE_CASES = (
     context("a main-session prompt gets the per-turn visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, PROMPT_CUE),
     context("a sub-agent prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "agent_id": "a1", "prompt": "what is open?"}, lacks=PROMPT_CUE),
