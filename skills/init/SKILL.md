@@ -10,7 +10,7 @@ The main session asks (Detect) and writes the proposal; the owner approves it; a
 
 ## What to do
 
-Check which targets exist (`AGENTS.md`, `CLAUDE.md`) and read the project root for the languages, the test folder and the check commands; ask only what the files do not settle. Write the proposal first to `/tmp/harness/<project>/init/AGENTS.md`, with every placeholder in angle brackets replaced by a project fact; `TOPIC` is the one placeholder left unchanged, since it names a folder the agents choose.
+Check which targets exist (`AGENTS.md`, `CLAUDE.md`) and read the project root for the languages, the test folder and the check commands; ask only what the files do not settle. Run each check command once (in the background when long) and leave out of the proposal, or flag to the owner, any that does not start, so `AGENTS.md` names no command an agent cannot run. Write the proposal first to `/tmp/harness/<project>/init/AGENTS.md`, with every placeholder in angle brackets replaced by a project fact; `TOPIC` is the one placeholder left unchanged, since it names a folder the agents choose.
 
 Diff against the existing file and overwrite only on the owner's word (keep, replace or merge). On the owner's yes, brief a `harness:worker` to install the proposal.
 For a Python project whose formatter config turns the lint hook's `split` rule off (`[tool.black]`, or a ruff config other than `line-length = 320` with `skip-magic-trailing-comma = true`), also offer the 320 lines of the starter config in `harness:code-python` as a diff; the owner accepts or declines.

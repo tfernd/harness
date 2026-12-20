@@ -750,7 +750,7 @@ def has_pending_job_of_agent(event: dict, /) -> bool:
 
     session = str(event.get("session_id") or "")
     agent_id = str(event.get("agent_id") or "")
-    if not session or not agent_id:
+    if not session:
         return False
     running = get_running_shell_ids(event)
     if running is None:

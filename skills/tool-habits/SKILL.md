@@ -35,7 +35,8 @@ Use few tool turns, since each one costs the owner time; run a long check in the
 - A sub-agent fixes every failure of the seam run in one pass, runs it once more and reports what stands (`partial` with
   the failing cause when still red). When the same check fails again with no new fact, it stops and reports. A heavy run
   that is the job itself runs once, in the background.
-- The project's Python runs through `uv run python`, its linter through `uvx ruff` when `ruff` is not on PATH.
+- The project's Python runs through `uv run python`, its linter through `uvx ruff` when `ruff` is not on PATH, with
+  `--isolated` when the project has no ruff config, so a config outside the project adds no rules.
   One-off Python in a tool call takes no PEP 723 header and no dependencies: `python3 -` and the standard library.
 - Do not end a check in `|| true` or `|| echo`: it hides the exit code. zsh expands `=` at a word start, so quote an
   `echo` separator made of `=`.

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, record_background_job, write_atomic
+from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
 from skill_gate import get_written_project_files
 
 HEADINGS = ("Verdict", "Done", "Needs you", "Next")
@@ -226,7 +226,7 @@ def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
     if count_running_agents([*transcript, notice]) > 0:
         return ""
     headings = "; ".join(f"## {name}" for name in HEADINGS)
-    lead = "This wake closes a batch of agents, so the closing status opens with one picture (a table with coloured marks, 🟢 🟡 🔴 or squares 🟥 🟨 🟩, solid bars, a fenced line drawing or a widget) and then has these headings: "
+    lead = "This wake ends the work the last turn left running, so the closing status opens with one picture (a table with coloured marks, 🟢 🟡 🔴 or squares 🟥 🟨 🟩, solid bars, a fenced line drawing or a widget) and then has these headings: "
     tail = f"{headings}, plus an \"{AGENTS_HEADING}\" section naming each agent; write them in the one message you end on, so the turn is not held for them."
 
     return lead + tail + read_visuals_guidance()
@@ -256,7 +256,7 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     found = {line.strip() for line in message.splitlines()}
     missing = [name for name in settings.get("headings", HEADINGS) if f"## {name}" not in found]
     if is_due:
-        if missing and count_running_agents(transcript) > 0:
+        if missing and (count_running_agents(transcript) > 0 or has_pending_job_of_agent(event)):
             is_deferred = True
             write_atomic(deferred_path, "1")
         elif missing:

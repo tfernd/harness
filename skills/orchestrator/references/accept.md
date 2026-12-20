@@ -11,6 +11,7 @@ so does the commit proposal. Rerun a worker's Judge only when its report is the 
 review, rerun each finding's command, drop a finding whose output does not show its stated cause, and brief workers for
 the rest. A gate that could not run is accepted only as "not run" and listed. A PROBED claim with its command and exit
 code is not rerun by itself: the checkpoint run covers it. Only DERIVED claims and Not proven items are checked.
+A PROBED finding beats a READ verdict of "sound", and a security "sound" marked READ is probed before it is relayed.
 Each Feedback item is applied by whoever owns the file, or dropped, and the `## Agents` line says which. Keep the plan current.
 
 ## The closing status

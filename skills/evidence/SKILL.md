@@ -25,6 +25,10 @@ Agreement between agents is not evidence: two agents can read the same wrong lin
 inside the code's contract shows it. A cause told to the owner is probed first. Test the property you mean, not a proxy
 that matches today's inputs.
 
+A probe starts from the state where the bug shows (a fresh profile, a reset setting, a new object): a pass from an
+unknown starting state proves nothing. Measure code (function lengths, nesting) with a parser, not a regex. The session
+header's environment lines date from its start: check one that matters (`git rev-parse`) before relying on it.
+
 ## Understanding an area before a change
 
 List the area's definitions and sizes, grep every caller of what you change, and name the tests that cover it.

@@ -141,3 +141,5 @@ Feedback in the same turn and act on them then; nothing waits for later. A hook 
 - Ask what must be true of the product, since the owner knows that and not which tests to use.
 - After a big job, a checkpoint or a many-part explanation, put a visual before the text status (`harness:visuals`).
 - Settings files are written as a proposal in `/tmp/harness/<project>/`; the owner applies them.
+- A file to publish (an artifact) goes in the session's scratchpad, not `/tmp/harness/`: the publish tool reads only
+  the working and scratchpad folders.

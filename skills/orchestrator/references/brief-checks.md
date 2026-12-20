@@ -9,6 +9,7 @@ mock brief: `harness:workflows` (its explore reference).
   agent then reports a failure it did not cause as a problem with cause `other agent`.
 - The brief has a Judge line, and it is `main session` unless the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on). Then it is one command, the smallest that can fail, never the whole suite and never a check after each step. The report of a `main session` worker says what it probed, or "nothing ran".
 - A visual brief (pages, mock-ups, variants) says `Judge: main session screenshots` when the main session does the visual check with `harness-shot`, so the designer does not mark itself `partial` over screenshots it was not to take.
+- A designer brief says fixed size or fluid, and whether the page's real runtime is there to render it.
 - A judge that runs tests says how many should run: a run of zero tests exits 0.
 - In a shared tree the judge is scoped to the brief's files; a repo-wide one fails on other agents' live files.
 - The brief names every file the job writes, tests and docs included.
