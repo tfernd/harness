@@ -603,7 +603,7 @@ def get_facts(root: Path, /) -> Facts:
         "agents": len(agents),
         "skills": len(skills),
         "hooks": len(scripts),
-        "headings": ", ".join(get_constant(turn, "HEADINGS", tuple)),
+        "headings": ", ".join(get_constant(turn, "STATUS_LINES", tuple)),
         "style_hash": get_fingerprint(root / ASSETS[0]),
         "script_hash": get_fingerprint(root / ASSETS[1]),
         "site_hash": get_fingerprint(root / ASSETS[2]),

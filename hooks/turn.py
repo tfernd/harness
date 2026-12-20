@@ -18,7 +18,9 @@ from typing import NamedTuple
 from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
 from skill_gate import get_written_project_files
 
-HEADINGS = ("Verdict", "Done", "Needs you", "Next")
+STATUS_LINES = ("I decided", "Waiting on you")
+MAX_REPLY_LINES = 30
+STATUS_LABEL = re.compile(r"^[\s>*_-]*([A-Za-z][A-Za-z ]{0,30}?)[*_]*\s*:")
 APP_PROMPT = re.compile(r"<task-notification>|<agent-message ")
 APP_PROMPT_HEAD = 600
 NOTIFICATION = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>[\s\S]*?<status>([^<]+)</status>")
@@ -26,7 +28,8 @@ NOTIFICATION_BLOCK = re.compile(r"<task-notification>([\s\S]*?)</task-notificati
 INTERIM_NOTICE = re.compile(r"is waiting on its own background work|has not reported yet")
 FINISHED_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 AGENT_TOOLS = frozenset({"Agent", "Task"})
-AGENTS_HEADING = "## Agents"
+AGENTS_LABEL = "Agents"
+SECTION_LABELS = frozenset(label.lower() for label in (*STATUS_LINES, AGENTS_LABEL, "Not proven"))
 COLOUR_MARKS = "\U0001f7e2\U0001f7e1\U0001f534⚪\U0001f7e5\U0001f7e7\U0001f7e8\U0001f7e9\U0001f7e6\U0001f7ea⬜"
 SQUARE_MARKS = "\U0001f7e5\U0001f7e7\U0001f7e8\U0001f7e9\U0001f7e6\U0001f7ea⬜"
 TABLE_ROW_MARKS = re.compile(rf"^[ \t]*\|.*[{COLOUR_MARKS}█░●○◆]", re.M)
@@ -39,6 +42,7 @@ WIDGET_TOOL_PART = "show_widget"
 CHART_TOOL = "mcp__easel__chart"
 PICTURE_HOLD = "the turn ran agents, so the status opens with one picture: a table with coloured marks (🟢 🟡 🔴 or squares 🟥 🟨 🟩), solid bars, a fenced line drawing or a widget (harness:visuals); add it and stop again"
 ANSWER_PICTURE_HOLD = "the reply reports, compares, plans or explains with a list, a heading, a table or several paragraphs and no picture, so it opens with one visual (a table with coloured squares 🟥 🟨 🟩, solid bars, a metro line, a fenced drawing or a widget; harness:visuals); add it and stop again"
+LONG_HOLD = "the reply runs {count} lines and the owner reads one screen, {limit} lines at most: keep the bold first line, one picture and the status lines, and move the detail to a file under ~/.local/state/harness/<project>/, named by its path; stop again"
 REPORT_LINE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
 VISUALS_SKILL_PATH = Path(__file__).resolve().parent.parent / "skills" / "visuals" / "SKILL.md"
 
@@ -139,17 +143,35 @@ def get_last_message(event: dict, transcript: list[dict], /) -> str:
     return message
 
 
+def get_labels(message: str, /) -> set[str]:
+
+    matches = [STATUS_LABEL.match(line) for line in message.splitlines()]
+
+    return {match.group(1).strip().lower() for match in matches if match}
+
+
 def get_agents_section(message: str, /) -> str:
 
     lines: list[str] = []
     is_inside = False
     for line in message.splitlines():
-        if line.startswith("## "):
-            is_inside = line.strip() == AGENTS_HEADING
+        match = STATUS_LABEL.match(line)
+        label = match.group(1).strip().lower() if match else ""
+        if match and label in SECTION_LABELS:
+            is_inside = label == AGENTS_LABEL.lower()
+            if is_inside:
+                lines.append(line[match.end():])
+        elif not line.strip():
+            is_inside = False
         elif is_inside:
             lines.append(line)
 
     return "\n".join(lines)
+
+
+def count_lines(message: str, /) -> int:
+
+    return sum(1 for line in message.splitlines() if line.strip())
 
 
 def read_lines(path: Path, /) -> list[str]:
@@ -175,7 +197,7 @@ def check_agents(message: str, call_lines: list[str], /) -> list[str]:
         return []
 
     return [
-        f'the turn ran agents, so the status needs an "{AGENTS_HEADING}" section: one line per agent, starting with the description '
+        f'the turn ran agents, so the status needs an "{AGENTS_LABEL}:" line: one line per agent, starting with the description '
         f"it was given, then its verdict and what happened to its problems (fixed in FILE, rejected: why, or none). "
         f'Missing: {"; ".join(missing)}'
     ]
@@ -225,9 +247,9 @@ def get_batch_close_guidance(prompt: str, transcript: list[dict], /) -> str:
     notice = {"type": "user", "message": {"role": "user", "content": prompt}}
     if count_running_agents([*transcript, notice]) > 0:
         return ""
-    headings = "; ".join(f"## {name}" for name in HEADINGS)
-    lead = "This wake ends the work the last turn left running, so the closing status opens with one picture (a table with coloured marks, 🟢 🟡 🔴 or squares 🟥 🟨 🟩, solid bars, a fenced line drawing or a widget) and then has these headings: "
-    tail = f"{headings}, plus an \"{AGENTS_HEADING}\" section naming each agent; write them in the one message you end on, so the turn is not held for them."
+    lines = "; ".join(f"{name}: ..." for name in STATUS_LINES)
+    lead = "This wake ends the work the last turn left running, so the closing status opens with one bold line and one picture (a table with coloured marks, 🟢 🟡 🔴 or squares 🟥 🟨 🟩, solid bars, a fenced line drawing or a widget) and ends with these lines: "
+    tail = f'{lines}, plus "{AGENTS_LABEL}:" with one line per agent; {MAX_REPLY_LINES} lines at most in all, detail in a file; write them in the one message you end on, so the turn is not held for them.'
 
     return lead + tail + read_visuals_guidance()
 
@@ -253,16 +275,16 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     hard: list[str] = []
     soft: list[str] = []
     is_deferred = False
-    found = {line.strip() for line in message.splitlines()}
-    missing = [name for name in settings.get("headings", HEADINGS) if f"## {name}" not in found]
+    labels = get_labels(message)
+    missing = [name for name in settings.get("lines", STATUS_LINES) if name.lower() not in labels]
     if is_due:
         if missing and (count_running_agents(transcript) > 0 or has_pending_job_of_agent(event)):
             is_deferred = True
             write_atomic(deferred_path, "1")
         elif missing:
             hard.append(
-                f'the turn ran agents or changed files, so the closing message needs the job status, as '
-                f'"## NAME" lines: {"; ".join(missing)}; open it with one picture (harness:visuals)'
+                f'the turn ran agents or changed files, so the reply ends with the status lines '
+                f'{"; ".join(f"{name}: ..." for name in missing)}, each "nothing" when empty, after one bold line and one picture (harness:visuals)'
             )
     if (is_due or not missing) and not is_deferred:
         soft += check_agents(message, all_call_lines)
@@ -280,6 +302,15 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
             else:
                 write_atomic(picture_path, "1")
                 hard.append(ANSWER_PICTURE_HOLD + read_visuals_guidance())
+    limit = settings.get("max_lines", MAX_REPLY_LINES)
+    count = count_lines(raw_message)
+    long_path = get_state_path(session, "long")
+    if isinstance(limit, int) and 0 < limit < count and not is_deferred:
+        if long_path.exists():
+            soft.append(f"the reply runs {count} lines, over the {limit} the owner reads at once")
+        else:
+            write_atomic(long_path, "1")
+            hard.append(LONG_HOLD.format(count=count, limit=limit))
     held = "\n".join(hard)
     previous = blocks_path.read_text() if blocks_path.exists() else ""
     if hard and held != previous:
@@ -297,6 +328,8 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     write_atomic(blocks_path, "")
     if picture_path.exists():
         picture_path.unlink()
+    if long_path.exists():
+        long_path.unlink()
     if hard:
         print(json.dumps({"systemMessage": f"The turn was let through with the same checks open as the last hold: {'; '.join([*hard, *soft])}"}))
     elif soft:
@@ -352,6 +385,9 @@ def main() -> int:
         picture_path = get_state_path(session, "picture")
         if not is_app_prompt and picture_path.exists():
             picture_path.unlink()
+        long_path = get_state_path(session, "long")
+        if not is_app_prompt and long_path.exists():
+            long_path.unlink()
         if is_app_prompt and deferred_path.exists():
             guidance = get_batch_close_guidance(str(event.get("prompt") or ""), read_transcript(event.get("transcript_path") or ""))
             if guidance:

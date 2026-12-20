@@ -5,7 +5,7 @@ description: Showing the owner complex work as a picture before the text. Load b
 
 # Visuals
 
-The session still writes its full text: that is its own context and thinking. The visual comes first so the owner digests the point before reading it. It replaces no heading. Design rules: `harness:design`.
+The visual comes first so the owner gets the point before reading. It replaces the text it shows, not adds to it: one picture per reply, two at most, since a stack of pictures is a wall again. Detail beyond one screen goes in a file, named by its path. Design rules: `harness:design`.
 
 ## When
 
@@ -186,7 +186,7 @@ CI green?
 
 ## Order in the message
 
-Visual, then the status headings (`harness:orchestrator`, "The closing status").
+One bold line, the visual, then the status lines (`harness:orchestrator`, "The closing status").
 
 ## What no tool checks
 

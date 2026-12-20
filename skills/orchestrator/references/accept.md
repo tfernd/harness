@@ -20,17 +20,27 @@ The Stop hook (`hooks/turn.py`) asks for it at the end of a turn that ran severa
 agent is still running. Never write it before the hook asks: a turn that ends while agents run gets a progress note of
 a few lines, and a quick answer gets nothing.
 
-One visual comes first, Markdown or a 2D picture (`harness:visuals`); it replaces no heading. Then short lines, no tables (the rule is for these text
-headings only), under these `##` headings in this order. The hook holds the turn for the required ones and notes an agent missing from `## Agents`.
+The owner reads one screen: about 25 lines, 30 at most (the hook holds a longer reply once). The status answers four
+questions in this order and adds nothing else:
 
-| Heading | When | Holds |
-|---|---|---|
-| `## Verdict` | Always | Done, partial or blocked, and the one thing that matters most |
-| `## Done` | Always | One line per ask since the last status: the ask, done, partly or failed, and its evidence (a command with its exit code, or a file) |
-| `## Agents` | The turn ran agents | One line per agent: the description it was given, its verdict, and what happened to its problems (fixed in FILE, rejected: why, or none) |
-| `## Decisions` | If any | A choice made for the owner, with its reason, so they can overrule it |
-| `## Needs you` | Always | What only the owner can do, each with what happens if they do nothing; "nothing" when empty |
-| `## Not proven` | If any | What was skipped or only read. A problem not resolved carries to the next status |
-| `## Next` | Always | The one thing to do next, with its cost |
+```
+**<the answer in one line: done, partial or blocked, and the one thing that matters most>**
+
+<one picture: the big picture, where the whole job stands (a metro line) or the state of its parts (a status table)>
+
+I decided: each call made without asking, with its reason in a few words, so the owner can overrule it; "nothing"
+Waiting on you: a step from the ask list below, with what happens if the owner does nothing; "nothing"
+```
+
+- `I decided` is the record: every choice made for the owner is on it, so nothing is done unsaid.
+- `Waiting on you` is the exception: only push, install, permissions, a delete, a public contract or a change of
+  direction (`harness:orchestrator`, "Talking to the owner"). Any other choice is decided and goes under `I decided`.
+- `Agents:` follows when the turn ran agents: one line per agent, the description it was given, its verdict, and what
+  happened to its problems (fixed in FILE, rejected: why, or none). `Not proven:` follows when something was skipped or
+  only read; a problem not resolved carries to the next status.
+- The picture carries the checks run, each with its exit code. Evidence lists, file lists and long tables go in a file
+  under `~/.local/state/harness/<project>/`, named by its path.
+
+The hook holds the turn for a missing `I decided` or `Waiting on you` line and notes an agent missing from `Agents:`.
 
 A number is a signed percent against a named baseline, with its command.
