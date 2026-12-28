@@ -2120,6 +2120,9 @@ def stale(name: str, text: str = "", /, *, plugin_root: str = CACHED_ROOT, **opt
 PROMPT_CUE = "it holds one visual"
 CUE_CASES = (
     context("a main-session prompt gets the per-turn visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, PROMPT_CUE),
+    context("the prompt cue names the TL;DR limit", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, "over 30 non-blank lines"),
+    context("the prompt cue names the project's own TL;DR limit", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, "over 12 non-blank lines", config={"stop": {"tldr_lines": 12}}),
+    context("no TL;DR cue when the check is off", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, lacks="TL;DR", config={"stop": {"tldr_lines": 0}}),
     context("a sub-agent prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "agent_id": "a1", "prompt": "what is open?"}, lacks=PROMPT_CUE),
     context("a slash command gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "/compact"}, lacks=PROMPT_CUE),
     context("a bash-input prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "<bash-input>ls</bash-input>"}, lacks=PROMPT_CUE),

@@ -15,12 +15,11 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
+from common import EDIT_TOOLS, TLDR_AFTER_LINES, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
 from skill_gate import get_written_project_files
 
 STATUS_LINES = ("I decided", "Went wrong", "Waiting on you")
 TLDR_LABEL = "TL;DR"
-TLDR_AFTER_LINES = 30
 STATUS_LABEL = re.compile(r"^[\s>*_#-]*([A-Za-z][A-Za-z; ]{0,30}?)[*_]*\s*(?::|$)")
 HEADING_LINE = re.compile(r"^#{1,6}\s")
 APP_PROMPT = re.compile(r"<task-notification>|<agent-message ")

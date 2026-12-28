@@ -16,6 +16,7 @@ from pathlib import Path
 
 from common import (
     PLUGIN_PREFIX,
+    TLDR_AFTER_LINES,
     ensure_scratch_folder,
     ensure_state_folder,
     find_project,
@@ -35,7 +36,8 @@ HABITS_FALLBACK = "Use few tool turns; each one costs the owner time. Load the `
 OWNERSHIP_TEXT = "This codebase is yours: what it is for and how it is built are your call, and you will keep building on it."
 TOOLS_TEXT = "If Grep or Glob is not among your tools, use `rg` and `find` through Bash."
 ZSH_TEXT = "The shell is zsh: quote every glob, and read exit codes from `$pipestatus`, not `$PIPESTATUS`."
-PROMPT_VISUAL_TEXT = "If this reply reports, compares, plans or explains, it holds one visual (a coloured-square table, solid bars, a metro line or a widget); a single fact needs none. A long reply ends with a TL;DR block."
+PROMPT_VISUAL_TEXT = "If this reply reports, compares, plans or explains, it holds one visual (a coloured-square table, solid bars, a metro line or a widget); a single fact needs none."
+PROMPT_TLDR_TEXT = "A reply over {limit} non-blank lines ends with a TL;DR block."
 PLAIN_PROMPT = re.compile(r"^\s*(?:/|!|<bash-input>|<command-name>|<command-message>|<local-command)")
 VISUAL_TEXT = "When a reply reports several items, compares numbers or explains several related parts (a question's answer included), open it with one Markdown visual from `harness:visuals` (a status table with coloured squares, solid bars, a metro line), or a widget when the session lists one. Quick answers and single facts get none."
 FORM_TEXT = "End with the `harness:report` report, each section under its exact ## heading, in this order: Answer, Not proven, Departures (each thing done unasked, rule or brief line broken, and mistake, fixed or not; or `none: compared with <what>`), then only if they have something to say Open and Feedback, then Verdict, which opens with done, partial or blocked."
@@ -112,9 +114,19 @@ def get_stale_text(session: str, /) -> str:
     return f"The harness plugin was updated to version {installed[0]} after this session started; its hooks and skills still run from version {root.name}, so new rules do not apply here. Tell the owner to run `/reload-plugins` or restart Claude Code."
 
 
+def get_prompt_text(config: dict, /) -> str:
+
+    settings = config.get("stop")
+    limit = settings.get("tldr_lines", TLDR_AFTER_LINES) if isinstance(settings, dict) else TLDR_AFTER_LINES
+    if not isinstance(limit, int) or limit <= 0:
+        return PROMPT_VISUAL_TEXT
+
+    return f"{PROMPT_VISUAL_TEXT} {PROMPT_TLDR_TEXT.format(limit=limit)}"
+
+
 def main() -> int:
     event = json.load(sys.stdin)
-    root, _ = find_project(event.get("cwd") or os.getcwd())
+    root, config = find_project(event.get("cwd") or os.getcwd())
     name = event.get("hook_event_name")
     text = ""
     agent_type = str(event.get("agent_type") or "")
@@ -133,7 +145,7 @@ def main() -> int:
             text = ""
         is_command = bool(PLAIN_PROMPT.match(str(event.get("prompt") or "")))
         if not event.get("agent_id") and not is_command:
-            text = "\n".join(part for part in (text, PROMPT_VISUAL_TEXT) if part)
+            text = "\n".join(part for part in (text, get_prompt_text(config)) if part)
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}))
 
