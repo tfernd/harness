@@ -42,9 +42,22 @@ SECTION_PATTERN = re.compile(r"^- ([^:]+): ")
 DATE_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 SAMPLE_CHARS = 160
 TARGET_SECTIONS = frozenset({"Feedback", "Next time"})
+DEPARTURE_KINDS = ("unasked", "broken", "mistake")
+DEPARTURE_PATTERN = re.compile(rf"^- \**({'|'.join(DEPARTURE_KINDS)})\**:", re.I)
+OWN_FAULT = "the agent itself"
+MAX_PROMPT_CHARS = 1500
+LEAD_CHARS = 60
+APP_PROMPT_STARTS = ("<", "/", "!", "[", "This session is being continued")
+CORRECTION_FORMS = (
+    r"^(?:no|nope|wrong|stop)\b(?! available)|\bi (?:said|told you|asked (?:you|for)|did ?n.?t ask)|\byou (?:forgot|missed|broke|ignored|removed|did ?n.?t|were supposed|should have|should ?n.?t|should not|keep|never|always)|\bnot what i\b",
+    r"\bwhy (?:did|are|do|have) (?:you|we)\b|\bstill (?:not|no|broken|the same|does|wrong)\b|\b(?:stop|quit) \w+ing\b|\bdon.?t (?:do|ever|use|ask|touch|add|want|like)\b|\bi (?:hate|don.?t like)\b",
+)
+CORRECTION_PATTERN = re.compile("|".join(CORRECTION_FORMS), re.I)
 TARGET_EXTENSIONS = "md|py|json|yml|yaml|toml|sh|html|css|js|ts|tsx|txt|tf|sql|mk|cfg|ini"
 TARGET_PATTERN = re.compile(rf"`((?:[\w.-]+/)*[\w.-]+\.(?:{TARGET_EXTENSIONS}))(?::[\d-]+)?`|(?<![\w/.`-])((?:[\w.-]+/)+[\w.-]+\.(?:{TARGET_EXTENSIONS}))\b")
 SAMPLES_PER_TARGET = 2
+SAMPLES_PER_DEPARTURE = 4
+MAX_CORRECTIONS = 25
 RULE_KEY_CHARS = 60
 SAMPLES_PER_RULE = 3
 RETRY_WINDOW_CALLS = 3
@@ -109,11 +122,22 @@ class Refusal(NamedTuple):
     time: str
 
 
+class Correction(NamedTuple):
+    day: str
+    text: str
+
+
+class Departure(NamedTuple):
+    kind: str
+    line: str
+
+
 class Scan(NamedTuple):
     refusals: list[Refusal]
     sendbacks: list[tuple[str, str, str]]
     stop_blocks: list[str]
     versions: dict[str, set[str]]
+    corrections: list[Correction]
 
 
 class Rhythm(NamedTuple):
@@ -129,6 +153,7 @@ class ReportNotes(NamedTuple):
     feedback: list[str]
     num_project_items: int
     target_bullets: list[str]
+    departures: list[Departure]
 
 
 class Call(NamedTuple):
@@ -351,6 +376,19 @@ def get_first_reason(text: str, /) -> str:
     return cut((reasons or lines or [""])[0], limit=100)
 
 
+def find_correction(entry: dict, content: object, /) -> str:
+    if entry.get("type") != "user" or entry.get("isMeta") is True:
+        return ""
+    blocks = content if isinstance(content, list) else []
+    texts = [content] if isinstance(content, str) else [str(block.get("text") or "") for block in blocks if isinstance(block, dict) and block.get("type") == "text"]
+    prompts = [text.strip() for text in texts if len(text) <= MAX_PROMPT_CHARS and not text.lstrip().startswith(APP_PROMPT_STARTS)]
+    matches = [(prompt, match.start()) for prompt in prompts if (match := CORRECTION_PATTERN.search(prompt))]
+    if not matches:
+        return ""
+    prompt, start = matches[0]
+    return prompt if start <= LEAD_CHARS else "..." + prompt[start - LEAD_CHARS:]
+
+
 def scan_transcript(path: Path, cutoff: datetime, /) -> Scan:
     is_sub_path = "subagents" in path.parts
     calls: dict[str, tuple[str, str]] = {}
@@ -358,6 +396,7 @@ def scan_transcript(path: Path, cutoff: datetime, /) -> Scan:
     watches: list[dict] = []
     sendbacks: list[tuple[str, str, str]] = []
     stop_blocks: list[str] = []
+    corrections: list[Correction] = []
     versions: dict[str, set[str]] = defaultdict(set)
     for entry in read_entries(path):
         if not is_in_window(entry, cutoff):
@@ -374,6 +413,9 @@ def scan_transcript(path: Path, cutoff: datetime, /) -> Scan:
                 sendbacks.append((str(entry.get("agentId") or path.stem), get_missing_sections(text), str(entry.get("timestamp", ""))[:10]))
             if attachment.get("hookName") == "Stop" and not is_sub:
                 stop_blocks.append(get_first_reason(text))
+        correction = "" if is_sub else find_correction(entry, content)
+        if correction:
+            corrections.append(Correction(str(entry.get("timestamp", ""))[:10], cut(correction)))
         if not isinstance(content, list):
             continue
         for block in content:
@@ -405,7 +447,7 @@ def scan_transcript(path: Path, cutoff: datetime, /) -> Scan:
                 for sha in VERSION_PATTERN.findall(raw):
                     versions[session].add(sha)
     found = [Refusal(item["rule"], item["search"], item["sample"], item["is_sub_agent"], item["is_retried"], item["where"], item["time"]) for item in refusals]
-    return Scan(found, sendbacks, stop_blocks, versions)
+    return Scan(found, sendbacks, stop_blocks, versions, corrections)
 
 
 def is_project_edit(name: str, tool_input: dict, /) -> bool:
@@ -630,8 +672,9 @@ def read_report_notes(reports_folder: Path, cutoff: datetime, /) -> ReportNotes:
     feedback: list[str] = []
     num_project_items = 0
     target_bullets: list[str] = []
+    departures: list[Departure] = []
     if not reports_folder.is_dir():
-        return ReportNotes(problems, feedback, num_project_items, target_bullets)
+        return ReportNotes(problems, feedback, num_project_items, target_bullets, departures)
     for path in sorted(reports_folder.glob("*.md")):
         date = DATE_PATTERN.match(path.name)
         if not date or datetime.fromisoformat(date.group(1)).replace(tzinfo=timezone.utc) < cutoff.replace(hour=0, minute=0, second=0, microsecond=0):
@@ -645,9 +688,15 @@ def read_report_notes(reports_folder: Path, cutoff: datetime, /) -> ReportNotes:
                 continue
             if section in TARGET_SECTIONS:
                 target_bullets.append(line[2:].strip())
+            departure = DEPARTURE_PATTERN.match(line) if section == "Departures" else None
+            if departure:
+                departures.append(Departure(departure.group(1).lower(), f"{path.name[:10]} {cut(line[departure.end():].strip())}"))
             if section == "Problems":
                 cause = CAUSE_PATTERN.search(line)
-                if not cause or cause.group(1).strip().startswith("the agent itself"):
+                if cause and cause.group(1).strip().startswith(OWN_FAULT):
+                    departures.append(Departure("mistake", f"{path.name[:10]} {cut(line[2:])}"))
+                    continue
+                if not cause:
                     continue
                 is_plugin = PLUGIN_PATTERN.search(line) is not None
                 problems.extend([f"{path.name[:10]} {cut(line[2:])}"] if is_plugin else [])
@@ -656,7 +705,22 @@ def read_report_notes(reports_folder: Path, cutoff: datetime, /) -> ReportNotes:
                 is_plugin = PLUGIN_PATTERN.search(line) is not None
                 feedback.extend([f"{path.name[:10]} {cut(line[2:])}"] if is_plugin else [])
                 num_project_items += 0 if is_plugin else 1
-    return ReportNotes(problems, feedback, num_project_items, target_bullets)
+    return ReportNotes(problems, feedback, num_project_items, target_bullets, departures)
+
+
+def format_corrections(corrections: list[Correction], /) -> list[str]:
+    newest = sorted(dict.fromkeys(corrections), key=lambda correction: correction.day, reverse=True)
+    lines = [f"  {day} {text}" for day, text in newest[:MAX_CORRECTIONS]]
+    return [*lines, *([f"  ... {len(newest) - MAX_CORRECTIONS} older"] if len(newest) > MAX_CORRECTIONS else [])]
+
+
+def format_departures(departures: list[Departure], /) -> list[str]:
+    lines: list[str] = []
+    for kind in DEPARTURE_KINDS:
+        told = [line for name, line in departures if name == kind]
+        lines.append(f"  {len(told)} x {kind}")
+        lines.extend(f"    {line}" for line in reversed(told[-SAMPLES_PER_DEPARTURE:]))
+    return lines
 
 
 def find_target_path(bullet: str, /) -> str | None:
@@ -1305,7 +1369,8 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
     refusals = merge_log_refusals(log, [refusal for scan in scans for refusal in scan.refusals])
     sendbacks = [sendback for scan in scans for sendback in scan.sendbacks]
     stops = Counter(text for scan in scans for text in scan.stop_blocks)
-    if not (refusals or sendbacks or stops or notes.problems or notes.feedback or notes.target_bullets or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads) or usage.responses or usage.runs):
+    corrections = [correction for scan in scans for correction in scan.corrections]
+    if not (refusals or sendbacks or stops or corrections or notes.departures or notes.problems or notes.feedback or notes.target_bullets or notes.num_project_items or any(rhythm.num_checks for rhythm in rhythms) or agents or any(text_reads) or usage.responses or usage.runs):
         return [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts: nothing found"]
     lines = [f"introspect: project {project_name}, last {days} days, {len(transcripts)} transcripts"]
     lines.append(f"== guard and commit refusals: {len(refusals)}")
@@ -1319,6 +1384,10 @@ def make_output(project_name: str, days: int, transcripts: list[Path], scans: li
         lines.append(f"  agent {agent[:8]}: {count} x, missing {sections}, {days[0]} to {days[-1]}")
     lines.append(f"== stop-gate blocks of the main session: {sum(stops.values())}")
     lines.extend(f"  {count} x {text}" for text, count in stops.most_common(MAX_LINES_PER_SECTION))
+    lines.append(f"== owner corrections, by a word pattern (read each, some are none): {len(set(corrections))}")
+    lines.extend(format_corrections(corrections))
+    lines.append(f"== departures agents reported: {len(notes.departures)}")
+    lines.extend(format_departures(notes.departures))
     lines.append("== friction")
     lines.extend(format_friction(transcripts, scans))
     lines.append(f"== plugin problems from agent reports: {len(notes.problems)}")

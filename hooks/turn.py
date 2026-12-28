@@ -18,7 +18,7 @@ from typing import NamedTuple
 from common import EDIT_TOOLS, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
 from skill_gate import get_written_project_files
 
-STATUS_LINES = ("I decided", "Waiting on you")
+STATUS_LINES = ("I decided", "Went wrong", "Waiting on you")
 TLDR_LABEL = "TL;DR"
 TLDR_AFTER_LINES = 30
 STATUS_LABEL = re.compile(r"^[\s>*_#-]*([A-Za-z][A-Za-z; ]{0,30}?)[*_]*\s*(?::|$)")
@@ -230,7 +230,7 @@ def check_agents(message: str, call_lines: list[str], /) -> list[str]:
 
     return [
         f'the turn ran agents, so the status needs an "{AGENTS_LABEL}:" line: one line per agent, starting with the description '
-        f"it was given, then its verdict and what happened to its problems (fixed in FILE, rejected: why, or none). "
+        f"it was given, then its verdict and what happened to its departures and feedback (fixed in FILE, rejected: why, or none). "
         f'Missing: {"; ".join(missing)}'
     ]
 
@@ -306,7 +306,7 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
         elif missing:
             hard.append(
                 f'the turn ran agents or changed files, so the reply ends with the status lines '
-                f'{"; ".join(f"{name}: ..." for name in missing)}, after its last heading, each "nothing" when empty (harness:visuals)'
+                f'{"; ".join(f"{name}: ..." for name in missing)}, after its last heading, each "nothing" when empty (I decided = done unasked, Went wrong = a rule or ask not followed and each mistake, fixed or not)'
             )
     if (is_due or not missing) and not is_deferred:
         soft += check_agents(message, all_call_lines)

@@ -43,7 +43,7 @@ OWNER_PROJECT_ENTRY = ("data/user.json", json.dumps({"projects": {ROOT + "/proje
 GIT_MARK = (".git/HEAD", "ref: refs/heads/main\n")
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "case", "GIT_AUTHOR_EMAIL": "case@localhost", "GIT_COMMITTER_NAME": "case", "GIT_COMMITTER_EMAIL": "case@localhost"}
 BUSY_CALLS = ("Agent", "Edit", "Edit")
-STATUS_LINES = "**Done.**\n\nI decided: nothing\nWaiting on you: nothing"
+STATUS_LINES = "**Done.**\n\nI decided: nothing\nWent wrong: nothing\nWaiting on you: nothing"
 FULL_STATUS = "| part | state |\n| --- | --- |\n| all | 🟢 |\n\n" + STATUS_LINES
 PROGRESS = "Progress: two files are written, the third agent is still running."
 OLD_CARD = (
@@ -54,14 +54,14 @@ OLD_REPORT = f"## Answer\nDone.\n## REPORT CARD\n{OLD_CARD}"
 REPORT_SECTIONS = (
     ("Answer", "Changed one file."),
     ("Not proven", "- nothing was left unrun, every check ran"),
-    ("Problems", "no problem met: the work ran as planned"),
-    ("Next time", "The same order of work."),
+    ("Departures", "- unasked: a default of 3 retries, the caller had none"),
     ("Open", "none"),
     ("Feedback", "none"),
     ("Verdict", "done: the unit is complete"),
 )
-REQUIRED_HEADINGS = ("Answer", "Not proven", "Verdict")
-OPTIONAL_HEADINGS = ("Problems", "Next time", "Open", "Feedback")
+REQUIRED_HEADINGS = ("Answer", "Not proven", "Departures", "Verdict")
+OPTIONAL_HEADINGS = ("Open", "Feedback")
+BARE_DEPARTURES = ("none", "None.", "- nothing", "*none*", "")
 AGENT_TYPES = ("harness:worker", "harness:scout", "harness:planner", "harness:reviewer", "harness:designer", "harness:sage", "Explore", "custom")
 HARNESS_AGENTS = ("harness:worker", "harness:scout", "harness:planner", "harness:reviewer", "harness:designer", "harness:researcher", "harness:sage")
 
@@ -1152,7 +1152,16 @@ WAIT_CASES = (
     waits("wait: a foreground sub-agent with no job is not refused for a wait loop", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", False, files=(*NO_JOB, *FOREGROUND_META), event=FOREGROUND_EVENT),
     waits("wait: a backgrounded wait loop with no job passes", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", False, files=NO_JOB, event={"tool_input": {"command": "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", "run_in_background": True}}),
     waits("wait: a short sleep with no job passes", "sleep 3", False, files=NO_JOB),
-    waits("wait: a tail on a pid with no job is refused", "timeout 5 tail --pid=4242 -f /dev/null", True, "run_in_background: true", files=NO_JOB),
+    waits("wait: a tail on a pid with no job is refused", "tail --pid=4242 -f /dev/null", True, "run_in_background: true", files=NO_JOB),
+    waits("wait: a long bounded tail on a pid with no job is refused", "timeout 5m tail --pid=4242 -f /dev/null", True, "run_in_background: true", files=NO_JOB),
+    waits("wait: a short bounded tail on a pid with no job passes", "timeout 5 tail --pid=4242 -f /dev/null", False, files=NO_JOB),
+    waits("wait: a kill then a short bounded tail passes while a job runs", "kill 4242; timeout 10 tail --pid=4242 -f /dev/null; ss -ltn", False),
+    waits("wait: a kill then a short bounded tail with options passes", "kill 4242 && timeout -k 2 5s tail --pid=4242 -f /dev/null", False, files=NO_JOB),
+    waits("wait: a tail of 30 s on a stopped process is refused", "kill 4242; timeout 30 tail --pid=4242 -f /dev/null", True, "(rule: wait): ", files=NO_JOB),
+    waits("wait: a timeout of 0 has no limit, so its tail is refused", "timeout 0 tail --pid=4242 -f /dev/null", True, "(rule: wait): ", files=NO_JOB),
+    waits("wait: a short tail repeated in a loop is refused", "while kill -0 4242; do timeout 5 tail --pid=4242 -f /dev/null; done", True, "(rule: wait): ", files=NO_JOB),
+    waits("wait: the timeout is read past its own options", "timeout -k 5 10m tail --pid=4242 -f /dev/null", True, "(rule: wait): ", files=NO_JOB),
+    waits("wait: a short bounded loop on a file with no job is still refused", "timeout 20 sh -c 'until [ -f done ]; do sleep 2; done'", True, "(rule: wait): ", files=NO_JOB),
     waits("wait: a process holding another file is no pending job", "echo waiting", False, holds=("tasks/other.output",)),
     waits("wait: no /proc lets a wait pass", "echo waiting", False, env=NO_PROC),
     waits("wait: a sub-agent is refused for its own job", "echo waiting", True, "(rule: wait): ", files=AGENT_JOB, event={"agent_id": "agent-case1"}),
@@ -1401,7 +1410,7 @@ FEEDBACK_ITEM = "skills/report/SKILL.md: add a rule to the report skill"
 BAD_REPORT = make_report(skip="Not proven", replace=("Feedback", f"- {FEEDBACK_ITEM}"))
 QUOTING_REPORT = answer_report("The run printed `exit 1`; the tool said it cannot find the file, so I can't say more. The tests passed. Changed src/a.py.")
 LONG_REPORT = answer_report("Changed one file. " + "detail " * 3000)
-OUT_OF_ORDER_REPORT = reorder_report("Not proven", "Answer", "Verdict")
+OUT_OF_ORDER_REPORT = reorder_report("Not proven", "Departures", "Answer", "Verdict")
 GATE_CASES = (
     gate("a broken transcript line is skipped", {**transcript_event(EXIT_REPORT), "agent_transcript_path": f"{ROOT}/project/broken.jsonl"}, False, files=(("broken.jsonl", "not json\n" + json.dumps(bash_call("t1")) + "\n"),)),
     gate("a block that is no object is skipped", transcript_event(EXIT_REPORT), False, transcript=(assistant("text"), bash_call("t1"))),
@@ -1569,10 +1578,14 @@ GATE_CASES = (
         for heading in OPTIONAL_HEADINGS
     ),
     gate("an unknown heading goes back", stop_event(make_report().replace("## Open", "## Work\n- x\n## Open")), True, "not a section of the form: Work"),
+    *(gate(f"departures of a bare {bare!r} go back", stop_event(make_report(replace=("Departures", bare))), True, "- Departures: bare: name each thing") for bare in BARE_DEPARTURES),
+    gate("departures of none that say what was compared are accepted", stop_event(make_report(replace=("Departures", "none: compared with the brief and AGENTS.md"))), False),
+    gate("departures with a list are accepted", stop_event(make_report(replace=("Departures", "- mistake: overwrote a.py once, fixed"))), False),
+    gate("the problems section of the old form goes back", stop_event(make_report().replace("## Open", "## Problems\n- x\n## Open")), True, "not a section of the form: Problems"),
     gate("an old heading goes back", stop_event(make_report() + "\n## REPORT CARD\nx"), True, "not a section of the form: REPORT CARD"),
     gate("a Verdict that is not last is sorted and accepted", stop_event(make_report(headings=REQUIRED_HEADINGS) + "\n## Open\n- x"), False, lacks="must be the last"),
     gate("an unknown section after the Verdict still goes back", stop_event(make_report() + "\n## Work\nlater"), True, "Verdict must be the last section"),
-    gate("an optional section out of order is sorted and accepted", stop_event(reorder_report("Answer", "Not proven", "Open", "Problems", "Verdict")), False, lacks="out of order"),
+    gate("an optional section out of order is sorted and accepted", stop_event(reorder_report("Answer", "Not proven", "Open", "Departures", "Verdict")), False, lacks="out of order"),
     *(
         gate(f"{agent} owes the one form", stop_event(make_report(headings=REQUIRED_HEADINGS), agent_type=agent), False)
         for agent in HARNESS_AGENTS
@@ -1739,7 +1752,7 @@ CARRIED_FILE = f"data/turns/{SESSION}.carried"
 LONG_FILE = f"data/turns/{SESSION}.long"
 LONG_REPLY = "\n".join(f"line {number}" for number in range(31))
 BULLETED = "Here is what is open:\n\n- the parser fails on tabs\n- the gate is slow\n"
-SAME_HOLD = 'the turn ran agents or changed files, so the reply ends with the status lines I decided: ...; Waiting on you: ..., after its last heading, each "nothing" when empty (harness:visuals)'
+SAME_HOLD = 'the turn ran agents or changed files, so the reply ends with the status lines I decided: ...; Went wrong: ...; Waiting on you: ..., after its last heading, each "nothing" when empty (I decided = done unasked, Went wrong = a rule or ask not followed and each mistake, fixed or not)'
 TURN_CASES = (
     turn("the status is read from the transcript when the event has none", "", False, calls=BUSY_CALLS, transcript=(assistant({"type": "text", "text": FULL_STATUS}),)),
     turn("a plain question after a turn that left agents running needs no status", "Plain answer.", False, lacks="I decided", files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
@@ -1763,7 +1776,7 @@ TURN_CASES = (
     turn("blank lines do not count toward the line limit", "\n\n".join(LONG_REPLY.splitlines()[:30]), True, "and no picture", lacks="no TL;DR"),
     turn("tldr_lines 0 turns the TL;DR check off", LONG_REPLY, False, lacks="no TL;DR", config={"stop": {"tldr_lines": 0}}),
     turn("a turn split over messages counts every message", "\n".join(LONG_REPLY.splitlines()[15:]), True, "no TL;DR", transcript=(assistant({"type": "text", "text": "\n".join(LONG_REPLY.splitlines()[:15])}),)),
-    turn("status lines above the last heading are missing", "| a | 🟢 |\nI decided: nothing\nWaiting on you: nothing\n## Details\nmore", True, "after its last heading", calls=["Edit"]),
+    turn("status lines above the last heading are missing", "| a | 🟢 |\nI decided: nothing\nWent wrong: nothing\nWaiting on you: nothing\n## Details\nmore", True, "after its last heading", calls=["Edit"]),
     turn("an Agents heading after the status lines does not count as the last heading", FULL_STATUS + "\n## Agents\n- old agent: done", False, lacks="after its last heading", calls=["Edit"]),
     turn("a picture earlier in the turn counts", BULLETED, False, lacks="no picture", transcript=(assistant({"type": "text", "text": "| a | 🟩 |"}),)),
     turn("a picture from before the owner's last prompt does not count", BULLETED, True, "and no picture", transcript=(assistant({"type": "text", "text": "| a | 🟩 |"}), {"type": "user", "message": {"content": "next question"}})),
@@ -1782,6 +1795,8 @@ TURN_CASES = (
     turn("a status with one 🟢 in a prose sentence and no table is held", "The build is 🟢 now.\n" + STATUS_LINES, True, "one picture", calls=BUSY_CALLS, wrote=(f"data/turns/{SESSION}.picture", "1")),
     turn("a status with a box drawing in a fence after agents ran passes", "```\n┌─┐\n└─┘\n```\n" + STATUS_LINES, False, lacks="picture", calls=BUSY_CALLS),
     turn("a widget call in the turn counts as the picture", STATUS_LINES, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__x__show_widget"]),
+    Case("the dispatcher hands a widget call to the turn hook", ("hooks.json", "PostToolUse"), {"session_id": SESSION, "hook_event_name": "PostToolUse", "tool_name": "mcp__visualize__show_widget", "tool_input": {"title": "x"}}, False, config={}, wrote=(CALLS_FILE, "mcp__visualize__show_widget")),
+    turn("a status with no word on what went wrong is held", FULL_STATUS.replace("Went wrong: nothing\n", ""), True, "Went wrong: ...", calls=["Edit"]),
     turn("a chart call in the turn counts as the picture", STATUS_LINES, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__easel__chart"]),
     turn("the second stop with no picture passes with a note", STATUS_LINES, False, "has no picture", calls=BUSY_CALLS, files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
     turn("a status with headings and no agent call is held for a picture", STATUS_LINES, True, "and no picture, so it holds one", calls=["Edit", "Edit", "Edit"], wrote=(f"data/turns/{SESSION}.picture", "1")),
@@ -1907,7 +1922,7 @@ TURN_CASES = (
     turn("the hold says a reply that changes nothing is let through", PROGRESS, True, "A reply that leaves the same checks open is let through", calls=BUSY_CALLS),
     turn("the fall-through note says the turn was let through with the same checks", PROGRESS, False, "let through with the same checks open", calls=BUSY_CALLS, files=((BLOCKS_FILE, SAME_HOLD),)),
     Case("a wake that delivers the last agent's result gets the picture and headings guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="write the closing status now", context_lacks="zzz-none"),
-    Case("a wake that names the headings in its guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="I decided: ...; Waiting on you: ..."),
+    Case("a wake that names the headings in its guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="I decided: ...; Went wrong: ...; Waiting on you: ..."),
     Case("a wake with another agent still running gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("b9", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
     Case("an owner prompt gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": "what is the status?", "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
     Case("a wake with no status due gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), context_lacks="closing status"),
@@ -2086,7 +2101,7 @@ def context(name: str, event: dict, text: str = "", /, **options: object) -> Cas
     return Case(name, ("context.py",), event, False, text, **options)
 
 
-FORM_FRAGMENT = "Answer, Not proven, then only if they have something to say Problems, Next time, Open and Feedback, then Verdict"
+FORM_FRAGMENT = "then only if they have something to say Open and Feedback, then Verdict"
 INSTALLED_FILE = "/".join(("state", "..", "home", ".claude", "plugins", "installed_plugins.json"))
 STALE_MARKER = f"data/turns/{SESSION}.stale"
 CACHED_ROOT = "cache/harness/harness/v1"
@@ -2210,6 +2225,46 @@ SECOND = progress_line("fedcba654321", 10, 35, "Read", "src/a.py", role="harness
 PARALLEL_TURNS = "".join(json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": f"m{index}", "content": [{"type": "tool_use", "id": f"t{index}", "name": "Bash", "input": {}}]}}) + "\n" for index in range(9))
 PARALLEL_LAST = "".join(json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": "m9", "content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {}}]}}) + "\n" for call in ("t9a", "t9b"))
 PARALLEL_FILES = (("s/subagents/agent-a1.jsonl", json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "Goal: x"}}) + "\n" + PARALLEL_TURNS + PARALLEL_LAST),)
+def usage(tokens: int, /, *, model: str = "claude-opus-5-5") -> dict:
+
+    return {"type": "assistant", "message": {"model": model, "usage": {"input_tokens": 1000, "cache_read_input_tokens": tokens - 3000, "cache_creation_input_tokens": 1500, "output_tokens": 500}}}
+
+
+def tokens(name: str, lines: tuple[dict, ...], context: str = "", /, **options: object) -> Case:
+
+    event = {"session_id": SESSION, "hook_event_name": "PostToolBatch", "cwd": PROJECT, "transcript_path": "transcript.jsonl", **options.pop("event", {})}
+    options.setdefault("config", {})
+
+    return Case(name, ("tokens.py",), event, False, transcript=lines, context=context, is_silent=not context, **options)
+
+
+def window(size: object, /, *, model: str = "") -> str:
+
+    return json.dumps({"modelSettings": {model: {"autoCompactWindow": size}}} if model else {"autoCompactWindow": size})
+
+
+TOKEN_CASES = (
+    tokens("tokens: a large model with no setting counts to the default window", (usage(100_000),), "Tokens left: 267k of 367k"),
+    tokens("tokens: an older model counts to its own context", (usage(100_000, model="claude-opus-4-5-20251101"),), "Tokens left: 67k of 167k"),
+    tokens("tokens: the owner's window for the model wins over the one for all", (usage(100_000),), "Tokens left: 317k of 417k", files=(("../.claude/settings.json", json.dumps({"autoCompactWindow": 200_000, "modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 450_000}}})),)),
+    tokens("tokens: a window set for another model is not used", (usage(100_000),), "Tokens left: 267k of 367k", files=(("../.claude/settings.json", window(450_000, model="claude-fable-5-2")),)),
+    tokens("tokens: the project's setting wins over the owner's", (usage(100_000),), "Tokens left: 67k of 167k", files=((".claude/settings.json", window(200_000)), ("../.claude/settings.json", window(450_000)))),
+    tokens("tokens: the variable wins over every file", (usage(100_000),), "Tokens left: 467k of 567k", env=(("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "600k"),), files=(("../.claude/settings.json", window(450_000)),)),
+    tokens("tokens: a window of auto is the default", (usage(100_000),), "Tokens left: 267k of 367k", files=(("../.claude/settings.json", window("auto")),)),
+    tokens("tokens: a window over the model's context is cut to it", (usage(100_000, model="claude-haiku-4-5"),), "Tokens left: 67k of 167k", files=(("../.claude/settings.json", window(1_000_000)),)),
+    tokens("tokens: a count just past the limit is nothing left", (usage(380_000),), "Tokens left: 0k of 367k"),
+    tokens("tokens: a count far past the limit means a raised window", (usage(500_000),), "Tokens left: 467k of 967k"),
+    tokens("tokens: with compaction off the whole context counts", (usage(100_000),), "Tokens left: 900k of 1000k", env=(("DISABLE_AUTO_COMPACT", "1"),)),
+    tokens("tokens: the last usage counts", (usage(300_000), usage(100_000)), "Tokens left: 267k of 367k"),
+    tokens("tokens: right after a summary its size counts, not the old context", (usage(360_000), {"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "auto", "preTokens": 368_000, "postTokens": 60_000}}), "Tokens left: 307k of 367k"),
+    tokens("tokens: a message the app wrote itself is no count", (usage(100_000), {"type": "assistant", "message": {"model": "<synthetic>", "usage": {"input_tokens": 0, "output_tokens": 0}}}), "Tokens left: 267k of 367k"),
+    tokens("tokens: a model it does not know gets the used count only", (usage(100_000, model="claude-next"),), "Tokens used: 100k"),
+    tokens("tokens: an agent gets its own count, not the main session's", (usage(300_000),), "Tokens left: 317k of 367k", event={"agent_id": "a1", "agent_type": "harness:worker"}, files=(("../transcript/subagents/agent-a1.jsonl", json.dumps(usage(50_000)) + "\n"),)),
+    tokens("tokens: a last result larger than the first read is read past", (usage(100_000), {"type": "user", "message": {"content": "x" * 400_000}}), "Tokens left: 267k of 367k"),
+    tokens("tokens: a session with no usage yet says nothing", ({"type": "user", "message": {"content": "hi"}},)),
+    tokens("tokens: the owner's file turns it off", (usage(100_000),), config={"tokens": {"enabled": False}}),
+    tokens("tokens: the dispatcher sends a batch to the count", (usage(100_000),), "Tokens left: 267k of 367k")._replace(script=("hooks.json", "PostToolBatch")),
+)
 PROGRESS_CASES = (
     agent_progress("progress: a line is written at the first call of an agent", 10, wrote='"calls": 10'),
     agent_progress("progress: a call repeating the last line writes nothing", 10, not_wrote='"calls": 10', tool_input={"command": "make check"}, files=((PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check")),)),
@@ -3184,7 +3239,8 @@ def run_case(case: Case, hooks: Path, /) -> str:
                 (root / name).mkdir(parents=True, exist_ok=True)
         (root / "transcript.jsonl").write_text("".join(f"{json.dumps(line)}\n" for line in case.transcript).replace(ROOT, str(root)))
         environment = {**os.environ, "CLAUDE_PLUGIN_DATA": str(root / "data"), "CLAUDE_PLUGIN_ROOT": str(Path(__file__).resolve().parent.parent), "HOME": str(root / case.home), "XDG_STATE_HOME": str(root / "state"), "UV_CACHE_DIR": UV_CACHE, "HARNESS_CONFIG": str(root / "data" / "user.json")}
-        environment.pop("CLAUDE_PROJECT_DIR", None)
+        for name in ("CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_DISABLE_1M_CONTEXT", "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"):
+            environment.pop(name, None)
         if case.script[0] == "hooks.json":
             environment["CLAUDE_PLUGIN_ROOT"] = str(hooks.parent)
         if case.plugin_root:
@@ -3348,7 +3404,7 @@ def main() -> int:
     parser.add_argument("--hooks", type=Path, default=HOOKS, help="the hooks folder to judge")
     parser.add_argument("--threads", type=int, default=JOBS, help="cases at once")
     arguments = parser.parse_args()
-    every = [*COMMIT_CASES, *GUARD_CASES, *GENERIC_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
+    every = [*COMMIT_CASES, *GUARD_CASES, *GENERIC_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *TOKEN_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
     cases = [case for case in every if arguments.only in case.name]
     failures = 0
     with ThreadPoolExecutor(arguments.threads) as pool:

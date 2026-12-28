@@ -38,7 +38,7 @@ ZSH_TEXT = "The shell is zsh: quote every glob, and read exit codes from `$pipes
 PROMPT_VISUAL_TEXT = "If this reply reports, compares, plans or explains, it holds one visual (a coloured-square table, solid bars, a metro line or a widget); a single fact needs none. A long reply ends with a TL;DR block."
 PLAIN_PROMPT = re.compile(r"^\s*(?:/|!|<bash-input>|<command-name>|<command-message>|<local-command)")
 VISUAL_TEXT = "When a reply reports several items, compares numbers or explains several related parts (a question's answer included), open it with one Markdown visual from `harness:visuals` (a status table with coloured squares, solid bars, a metro line), or a widget when the session lists one. Quick answers and single facts get none."
-FORM_TEXT = "End with the `harness:report` report, each section under its exact ## heading, in this order: Answer, Not proven, then only if they have something to say Problems, Next time, Open and Feedback, then Verdict, which opens with done, partial or blocked."
+FORM_TEXT = "End with the `harness:report` report, each section under its exact ## heading, in this order: Answer, Not proven, Departures (each thing done unasked, rule or brief line broken, and mistake, fixed or not; or `none: compared with <what>`), then only if they have something to say Open and Feedback, then Verdict, which opens with done, partial or blocked."
 
 
 def get_setup_text(root: Path, /) -> str:

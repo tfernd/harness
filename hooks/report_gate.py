@@ -20,8 +20,10 @@ from progress import get_agent_path
 from common import HANDBACK_TOOL, PLUGIN_PREFIX, data_folder, find_project, get_fenced_indices, get_unfenced_lines, has_pending_job_of_agent, is_foreground_agent, write_atomic
 from report_store import add_note, has_saved_report, save_report
 
-ORDER = ("Answer", "Not proven", "Problems", "Next time", "Open", "Feedback", "Verdict")
-REQUIRED = ("Answer", "Not proven", "Verdict")
+ORDER = ("Answer", "Not proven", "Departures", "Open", "Feedback", "Verdict")
+REQUIRED = ("Answer", "Not proven", "Departures", "Verdict")
+DEPARTURES = "Departures"
+BARE_NONE = re.compile(r"^[\s*_`-]*(?:none|nothing|no departures|n/a)?[\s*_`.-]*$", re.I)
 ANSWER_HEADING = re.compile(r"^## Answer\s*$", re.M)
 SECTION_HEADING = re.compile(rf"^## ({'|'.join(ORDER)})\s*$", re.M)
 REPORT_TITLE = re.compile(r"^# Report: [^,\n]*, *(.+?)\s*$", re.M)
@@ -111,9 +113,17 @@ def check_headings(names: list[str], /) -> list[Problem]:
     return problems
 
 
+def check_departures(report: str, /) -> list[Problem]:
+
+    bodies = [lines[1:] for heading, lines in split_report(report).sections if heading == DEPARTURES]
+    is_bare = any(BARE_NONE.match(" ".join(body)) for body in bodies)
+
+    return [Problem(DEPARTURES, "bare: name each thing done unasked, rule or brief line broken and mistake, or write `none: compared with <what>`")] if is_bare else []
+
+
 def check_report(report: str, /) -> list[Problem]:
 
-    return check_headings(get_headings(report))
+    return [*check_headings(get_headings(report)), *check_departures(report)]
 
 
 def read_assistant_blocks(path: str, /) -> list[dict]:

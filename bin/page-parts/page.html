@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<meta name="claude:search" content="{{search}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<div class="frame" data-frame data-view="overview">
+  <section class="overview" data-overview aria-label="The whole job"></section>
+  <main class="stage" data-stage tabindex="-1"></main>
+  <nav class="bar" aria-label="Steps">
+    <button class="bar-button" type="button" data-go="back">Back</button>
+    <p class="bar-state" role="status" data-saved></p>
+    <button class="bar-button is-main" type="button" data-go="next">Start</button>
+  </nav>
+</div>
+<script type="application/json" data-page>{{data}}</script>
+<script>
+{
+{{js}}
+}
+</script>
+</body>
+</html>

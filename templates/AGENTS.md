@@ -8,6 +8,7 @@ How every agent works here. What we build and what is open is in <plan file>. Th
 ## 2. The repository
 - Layout: <folder: what lives there>.
 - Off limits (read only if asked, never edited or imported): <paths, or "none">.
+- Run it and look at it: `<command that starts the product>`, then <the page, window or output to open, and the command that takes its picture>.
 
 ## 3. Writing code
 - Before touching a file, load the skill for its kind (`harness:code` lists them); a hook hands you its text on your first edit if you have not.

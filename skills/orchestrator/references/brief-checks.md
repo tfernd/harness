@@ -6,7 +6,7 @@ mock brief: `harness:workflows` (its explore reference).
 - Facts from reads, not memory: a name, count or path checked by `rg`, a line given as its text, a number with its command.
 - Every "or" is decided, or asked of the owner.
 - Every command the brief names exists and was run just before it goes out. A judge that already fails says so; the
-  agent then reports a failure it did not cause as a problem with cause `other agent`.
+  agent then names a failure it did not cause under Not proven.
 - The brief has a Judge line, and it is `main session` unless the run is the job itself (a hillclimb metric, a bug's reproducing test, a probe the design hinges on). Then it is one command, the smallest that can fail, never the whole suite and never a check after each step. The report of a `main session` worker says what it probed, or "nothing ran".
 - A visual brief (pages, mock-ups, variants) says `Judge: main session screenshots` when the main session does the visual check with `harness-shot`, so the designer does not mark itself `partial` over screenshots it was not to take.
 - A designer brief says fixed size or fluid, and whether the page's real runtime is there to render it.

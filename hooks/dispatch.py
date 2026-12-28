@@ -27,9 +27,10 @@ ROUTES = {
         ("Bash", "commit_gate.py", ""),
     ),
     "PostToolUse": (
-        ("Agent|Task|Edit|Write|NotebookEdit|Bash", "turn.py", "add"),
+        ("Agent|Task|Edit|Write|NotebookEdit|Bash|mcp__visualize__show_widget|mcp__easel__chart", "turn.py", "add"),
         ("Edit|Write", "lint.py", ""),
     ),
+    "PostToolBatch": (("", "tokens.py", ""),),
     "UserPromptSubmit": (("", "turn.py", "reset"), ("", "context.py", "")),
     "SubagentStop": (("", "report_gate.py", ""),),
     "Stop": (("", "turn.py", "stop"),),

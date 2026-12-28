@@ -6,6 +6,7 @@
 |---|---|
 | `PreToolUse` | Refuse the call (exit 2, message on stderr), ask the owner (`permissionDecision: ask`), or let it run with a note (`additionalContext`) |
 | `PostToolUse` | Add context after the call; the call has already run |
+| `PostToolBatch` | Add context once after all parallel calls of a turn, before the next model call; no matcher |
 | `UserPromptSubmit` | Add context before the model sees the prompt, or reset per-turn state |
 | `Stop`, `SubagentStop` | Hold the stop: print `{"decision": "block", "reason": ...}`; the agent must act, then stop again |
 | `SessionStart`, `SubagentStart` | Add context at the start |

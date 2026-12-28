@@ -35,11 +35,22 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Agent|Task|Edit|Write|NotebookEdit|Bash",
+        "matcher": "Agent|Task|Edit|Write|NotebookEdit|Bash|mcp__visualize__show_widget|mcp__easel__chart",
         "hooks": [
           {
             "type": "command",
             "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" PostToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" PostToolBatch",
             "timeout": 10
           }
         ]

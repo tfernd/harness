@@ -9,6 +9,10 @@ Reference for how you work, not a task: nothing here is a request to run.
 
 Use few tool turns, since each one costs the owner time; run a long check in the background.
 
+`Tokens left` comes after each batch of calls: the room before this context is summarized and the work goes on. Use it to
+pace: finish a whole step before it runs out, and write down what a summary would lose. It is never a reason to stop
+early, cut the scope or skip a check.
+
 ## Read
 
 - Several files, or a file and its matches, in one script that prints only the ranges or definitions you need, not a run
@@ -69,14 +73,16 @@ Use few tool turns, since each one costs the owner time; run a long check in the
   foreground (a Workflow agent too) ends when it ends its turn, and its job dies with it: it waits with one bounded foreground loop on a done
   file or `tail --pid`, never by ending its turn (the guard lets its waits through).
 - A job that never exits by itself (a server, a watcher) sends no notice: go on with the work and stop it with TaskStop before reporting.
-- Claude Code moves a foreground Bash call to the background at its own timeout (120 s by default), and after 180 s at the latest in a session with a longer timeout, so a foreground wait loop never reaches its
-  bound; you are cut and wait again. Never `sleep N; <read>`.
+- Claude Code moves a foreground Bash call to the background at its own timeout (120 s by default, 180 s at the latest), so a foreground
+  wait loop never reaches its bound. Never `sleep N; <read>`.
 - Never detach a job with `&`, `nohup`, `setsid` or `disown`: the tracked task is then the wrapper and its notification fires early. Run the job itself with `run_in_background: true`; the guard refuses a detach.
 - While a background job of yours still runs, the guard refuses a foreground call that only waits (`echo`, `sleep`, `pgrep`,
   `ps`, a wait loop, `tail --pid`) and a second read of its output file while the output has not grown since the last read: end the turn instead.
 - A wait loop is only for a condition that is not a command you started, and it goes out with `run_in_background: true`:
   `timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'`. A service coming up:
-  `curl --retry 30 --retry-connrefused --retry-delay 1 -sf URL`. A process: `timeout 5 tail --pid=PID -f /dev/null`.
+  `curl --retry 30 --retry-connrefused --retry-delay 1 -sf URL`.
+- After a `kill`, go on: waiting for the process to end is a wasted turn. Only when the next step needs its port or its
+  file, wait in that same call, 10 s at most: `kill PID; timeout 5 tail --pid=PID -f /dev/null; <next step>`.
 - A wait names its condition by PID or by a done file; never `pgrep -f` with a pattern in the waiter's own command line.
 - Stop a background command you no longer need (TaskStop) before you report. Never search the whole filesystem
   (`find /`, `find ~`).

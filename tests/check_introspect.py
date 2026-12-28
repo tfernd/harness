@@ -283,6 +283,24 @@ def check(name: str, condition: bool, output: str, /) -> int:
     return 1
 
 
+def make_prompt(text: str, days_ago: float, /, **extra: object) -> dict:
+    return {"type": "user", "timestamp": stamp(days_ago), "sessionId": "s1", "message": {"role": "user", "content": text}, **extra}
+
+
+def build_corrections_project(root: Path, /) -> None:
+    slug = "".join(char if char.isalnum() else "-" for char in str(root / "proj"))
+    folder = root / "claude" / "projects" / slug
+    prompts = [make_prompt("why did you rename the tab?", 1), make_prompt("add a dark theme", 1), make_prompt("x" * 200 + " but i asked for a list", 2), make_prompt("i told you to keep it", 30)]
+    prompts += [make_prompt("<task-notification>you forgot it</task-notification>", 1), make_prompt("you never tested it", 1, isMeta=True)]
+    write_lines(folder / "main.jsonl", prompts)
+    write_lines(folder / "main" / "subagents" / "agent-agent1.jsonl", [make_prompt("do not use the old table", 1), make_prompt("you forgot the test", 1)])
+    reports = root / "state" / "proj" / "reports"
+    reports.mkdir(parents=True)
+    body = "## Departures\n- unasked: a default of 3 retries\n- **broken**: no new package, added one\n- mistake: overwrote a.py, fixed\n- mistake: wrong count told, fixed\n## Open\n- mistake: not a departure\n"
+    (reports / f"{day_of(0)}-0100-worker-x.md").write_text(body)
+    (reports / f"{day_of(0)}-0200-scout-y.md").write_text("## Departures\nnone: compared with the question\n")
+
+
 def main() -> int:
     failures = 0
     busy = make_root()
@@ -313,7 +331,7 @@ def main() -> int:
     failures += check("send-back per agent with sections", "agent agent123: 1 x, missing Answer, Verdict" in out, out)
     failures += check("stop gate of the main session", "1 x - the closing message needs the job status" in out, out)
     failures += check("problem with an outside cause listed", "the guard refused a heredoc (cause: rule)" in out, out)
-    failures += check("problem caused by the agent itself dropped", "I misread the brief" not in out, out)
+    failures += check("a problem of the old form caused by the agent itself counts as a mistake, not as a plugin problem", "1 x mistake\n    " + day_of(0) + " I misread the brief" in out and "I misread the brief" not in out.partition("== plugin problems")[2], out)
     failures += check("feedback listed, old report dropped", "name the rule in the message" in out and "stale" not in out, out)
     failures += check("feedback and next-time bullets group by the file they name, backticked or bare, and the rest count apart", "== feedback by target file: 5 bullets" in out and "2 x hooks/guard.py\n    e.g. `hooks/guard.py`: name the rule in the message" in out and "2 x src/model.py" in out and "1 x no file named" in out and "stale" not in out, out)
     failures += check("version loaded and installed differ", "installed: 999999aaaaaa" in out and "loaded abc123def456  (not the installed one)" in out, out)
@@ -395,6 +413,14 @@ def main() -> int:
     failures += check("the runaway threshold counts awake minutes only", "4 agents over 1 minutes awake" in run_script(sleep_root, "--runaway-minutes", "1", "--sleep-journal", str(sleep_root / "journal-with.txt")).stdout, out)
     out = run_script(sleep_root, "--runaway-minutes=-1").stdout
     failures += check("without a journal the silence is the source and moves its whole gap", "asleep 300.0 min, transcript main/agent-asilence" in out and "sleep from: silence, resume text" in out, out)
+    corrections_root = make_root()
+    build_corrections_project(corrections_root)
+    out = run_script(corrections_root).stdout
+    corrections = out.partition("== owner corrections")[2].partition("== departures")[0]
+    departures = out.partition("== departures agents reported")[2].partition("== friction")[0]
+    failures += check("only the owner's own corrections inside the window are listed", "some are none): 2\n" in corrections and "why did you rename the tab?" in corrections and "dark theme" not in corrections and "forgot" not in corrections and "never tested" not in corrections and "told you" not in corrections, corrections)
+    failures += check("a long correction is shown from shortly before the words that match", "x but i asked for a list" in corrections and "x" * 100 not in corrections, corrections)
+    failures += check("departures are counted by kind, from their own section only", ": 4\n" in departures and "1 x unasked" in departures and "1 x broken" in departures and "2 x mistake" in departures and "not a departure" not in departures and "a default of 3 retries" in departures, departures)
     empty = make_root()
     result = run_script(empty)
     failures += check("empty project says nothing found and exits 0", result.returncode == 0 and "nothing found" in result.stdout, result.stdout + result.stderr)

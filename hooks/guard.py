@@ -24,6 +24,7 @@ from typing import NamedTuple
 from common import (
     ASSIGNMENT,
     JOINING_RUNNERS,
+    OPTION_PREFIXES,
     REMOTE_RUNNERS,
     SHELL_VALUE_OPTIONS,
     SHELLS,
@@ -115,6 +116,9 @@ WAIT_PEEKERS = frozenset({"pgrep", "ps", "pidof"})
 WAIT_NO_OPS = frozenset({"true", ":", "date"})
 WAIT_PRINTERS = frozenset({"echo", "printf"})
 WAIT_LOOKERS = frozenset({"cat", "tail", "head", "less", "wc", "ls"})
+SHORT_WAIT_SECONDS = 10
+TIMEOUT_SPAN = re.compile(r"(\d+(?:\.\d+)?)([smhd]?)")
+TIMEOUT_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 WAIT_STRUCTURE = frozenset({"done", "fi", "esac", "for", "if", "case", "select", "}", ")"})
 TASK_OUTPUT_PATH = re.compile(r"/tasks/([A-Za-z0-9_-]+)\.output")
 SPILL_RULE = "spill"
@@ -217,7 +221,7 @@ MESSAGES = {
     "{lines} lines. Page with `offset` and `limit`, or search it with `rg` first. Pass a `limit` yourself to skip this note.",
 }
 WAIT_MESSAGE = "background job {task_id} of this session is still running and its task notification wakes you when it exits, so a call that only waits spends a turn for nothing. End the turn now with no tool call. To wait on something that is not that job, send the same command with `run_in_background: true`. A job that never exits by itself (a server, a watcher) sends no notice: go on with the work and stop it with TaskStop before reporting."
-WAIT_LOOP_MESSAGE = "a foreground call that waits for a condition is cut by Claude Code's foreground timeout and then sent again, and no job of yours is running that would wake you. Send the same command with `run_in_background: true` and end the turn with no tool call: the task notification wakes you when the condition is met."
+WAIT_LOOP_MESSAGE = "a foreground call that waits for a condition is cut by Claude Code's foreground timeout and then sent again, and no job of yours is running that would wake you. Send the same command with `run_in_background: true` and end the turn with no tool call: the task notification wakes you when the condition is met. To see a process you just stopped go away, `timeout 10 tail --pid=PID -f /dev/null` passes (30 s at most)."
 WAIT_FOLLOWED_NOTE = " This call also holds work after the wait: that work goes in its own call once the notification arrives, or send the whole command with `run_in_background: true`."
 WAIT_LOOK_MESSAGE = "you already looked at the output of job {task_id}, it is still running and its output has not changed since. The next look is allowed once it has grown. Until then end the turn with no tool call: the task notification wakes you when the job exits, and after it every read is allowed."
 PATTERN_REFUSAL = (
@@ -2312,6 +2316,17 @@ class WaitPiece(NamedTuple):
     arguments: list[str]
     has_redirect: bool
     is_in_loop: bool
+    is_short: bool
+
+
+def has_short_timeout(segment: Segment, command: Command, /) -> bool:
+
+    prefix = segment.words[: len(segment.words) - len(command.arguments)]
+    names = [index for index, word in enumerate(prefix) if word.text == "timeout"]
+    index = skip_options(prefix, names[0] + 1, OPTION_PREFIXES["timeout"]) if names else len(prefix)
+    span = TIMEOUT_SPAN.fullmatch(prefix[index].text) if index < len(prefix) else None
+
+    return span is not None and not segment.in_loop and 0 < float(span[1]) * TIMEOUT_UNITS[span[2]] <= SHORT_WAIT_SECONDS
 
 
 def get_wait_pieces(segments: list[Segment], /, *, depth: int = 0) -> list[WaitPiece]:
@@ -2324,7 +2339,7 @@ def get_wait_pieces(segments: list[Segment], /, *, depth: int = 0) -> list[WaitP
         if inner:
             pieces.extend(get_wait_pieces(inner, depth=depth + 1))
             continue
-        pieces.append(WaitPiece(name, [word.text for word in command.arguments], bool(segment.redirects), segment.in_loop))
+        pieces.append(WaitPiece(name, [word.text for word in command.arguments], bool(segment.redirects), segment.in_loop, has_short_timeout(segment, command)))
 
     return pieces
 
@@ -2374,7 +2389,7 @@ def is_blocking_wait(pieces: list[WaitPiece], /) -> bool:
 
     if not pieces:
         return False
-    is_pid_tail = any(is_pid_tail_piece(piece) for piece in pieces)
+    is_pid_tail = any(is_pid_tail_piece(piece) and not piece.is_short for piece in pieces)
 
     return is_pid_tail or has_sleeping_loop(pieces)
 

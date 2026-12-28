@@ -308,8 +308,8 @@ def plan_hook_group(
             return
         matcher = get_kiro_matcher(names)
     else:
-        if event == "SubagentStart":
-            plan.not_ported.append("hook SubagentStart: Cortex has no such event")
+        if event in ("SubagentStart", "PostToolBatch"):
+            plan.not_ported.append(f"hook {event}: Cortex has no such event")
             return
         if event == "SubagentStop":
             plan.not_ported.append(

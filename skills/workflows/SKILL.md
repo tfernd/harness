@@ -41,8 +41,8 @@ other's claim. Hand the owner only the checked claims and how many were false.
 
 ## Bug fix: a failing test first
 
-A bug claim is probed before any fix (`harness:evidence`). Write a test that fails for the reported cause, fix the code
-with the test unchanged, and keep the test; the gates run at the checkpoint.
+A bug claim is probed before any fix (`harness:evidence`). Write a test that fails for the reported cause and keep its failing message for the
+report, fix the code with the test unchanged, and keep the test; the gates run at the checkpoint.
 
 ## Spec-first feature
 

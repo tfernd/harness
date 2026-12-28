@@ -25,6 +25,8 @@ Read the project (`references/doctor.md`), then for the top items (most refusals
    rule. Read the version the session loaded when it differs from the installed one: the folder is
    `~/.claude/plugins/cache/harness/harness/<sha>/`, and the script's plugin version section names the loaded sha. A
    refusal that the newer installed version already fixed is "already fixed: restart Claude Code", not a new bug.
+Two sections are about people, not rules. **Owner corrections**: what the owner had to say twice; a word pattern finds them, so read each and drop the false ones. **Departures**: what agents did unasked, which rules they broke, their mistakes. Group both by cause, and give each group that has two or more the first level of "A lesson" (`harness:orchestrator`) that can hold it: a check, a default, a line. One that a prose rule already forbids is proof that the prose does not hold.
+
 Judge: sort each item into one class, with its quoted evidence marked READ, DERIVED or PROBED (`harness:evidence`):
 
 | Class | It is when |
@@ -43,7 +45,7 @@ Name each finding's owner: ours (the plugin), the project's, the agent's, or no 
 
 ## Act (only on the owner's yes)
 
-Fix in the plugin or in the project, never both in one change. In a project where another session works: tell it which files first, keep off its files, commit nothing there, tell it when done. A gate is narrowed only with a reason about the construct and planted faults still caught, never an allowlist of today's lines. Try a wording change first when its effect is not obvious (`references/doctor.md`).
+Fix in the plugin or in the project, never both in one change. In a project where another session works: tell it which files first, keep off its files, commit nothing there, tell it when done. A gate is narrowed only with a reason about the construct and its refusal cases still passing, never an allowlist of today's lines. Try a wording change first when its effect is not obvious (`references/doctor.md`).
 
 Prove: after enough work has passed, run the script again with `--compare <the day of the fix>`, and say what the numbers did not show.
 
