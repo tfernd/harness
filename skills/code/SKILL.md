@@ -5,7 +5,7 @@ description: Rules for code in any language. Load before writing, moving, renami
 
 # Code
 
-Language rules: `harness:code-python`, `harness:code-js`, `harness:code-html-css`, `harness:code-terraform`,
+Language rules, given by a hook at your first edit of such a file (the Skill tool cannot load them): `harness:code-python`, `harness:code-js`, `harness:code-html-css`, `harness:code-terraform`,
 `harness:code-shell`, `harness:code-sql`, `harness:code-yaml`, `harness:code-make`, `harness:code-mathematica`. Casing and idiom per language:
 `references/languages.md`. Moving, renaming, splitting or merging code: `references/refactor.md`.
 

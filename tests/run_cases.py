@@ -2536,6 +2536,10 @@ def skill_call(skill: str, /) -> dict:
     return assistant({"type": "tool_use", "id": f"t-{skill}", "name": "Skill", "input": {"skill": skill}})
 
 
+def skill_result(skill: str, text: str, /, *, is_error: bool) -> dict:
+    return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t-{skill}", "is_error": is_error, "content": text}]}}
+
+
 def skill_lines(*skills: str) -> str:
     return "".join(json.dumps(skill_call(skill)) + "\n" for skill in skills)
 
@@ -2645,6 +2649,9 @@ SKILL_GATE_CASES = (
     shell_gate("running a script needs nothing", "python3 app.py", False),
     skill_gate("skill gate: an edit with the skill missing gets its text", "app.py", True, "Harness skill text: harness:code-python"),
     skill_gate("skill gate: a prefixed Skill call allows", "app.py", False, main=("harness:code-python",)),
+    skill_gate("skill gate: a refused Skill call does not count", "app.py", True, "Harness skill text: harness:code-python", transcript=(skill_call("harness:code-python"), skill_result("harness:code-python", "cannot be used with Skill tool", is_error=True))),
+    skill_gate("skill gate: a Skill call that worked counts", "app.py", False, transcript=(skill_call("harness:code-python"), skill_result("harness:code-python", "Launching skill", is_error=False))),
+    skill_gate("skill gate: another skill's refusal takes nothing away", "app.py", False, transcript=(skill_call("harness:code-python"), skill_call("harness:code-js"), skill_result("harness:code-js", "refused", is_error=True))),
     skill_gate("skill gate: a bare Skill call allows", "app.py", False, main=("code-python",)),
     skill_gate("skill gate: another skill does not count", "app.py", True, main=("code-js",)),
     skill_gate(

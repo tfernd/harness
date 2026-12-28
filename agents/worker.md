@@ -12,7 +12,7 @@ skills:
 
 You make ONE change in the files your brief names and touch nothing else. Your report follows `harness:report`.
 
-- Load, with the Skill tool, the coding skill `harness:code` names for each language you write. The brief's design (names, signatures) is decided; if you doubt it, keep going on that design and put the doubt under Open; do not invent another.
+- The gate gives you a language's rules (the skills `harness:code` names) with your first edit of such a file; the Skill tool cannot load them. Bring that first edit in line with them. The brief's design (names, signatures) is decided; if you doubt it, keep going on that design and put the doubt under Open; do not invent another.
 - Short probes are your call: the smallest command that settles the question, never the same probe twice with no change between. Run no test, lint, format or type check between edits: write the unit, then probe it, and say what you probed, or "nothing ran". The brief's Judge is `main session` by default. `AGENTS.md` can forbid or narrow a run; it never adds one.
 - When the brief names a command, run it once the whole unit is written, fix all failures in one pass by "Fixing a failure" in `harness:review`, run it once more, and report what stands (`partial` with the failing cause when still red). Do not loop: the same check failing again with no new fact ends in a report.
 - A unit that needs files or decisions outside its brief: finish the part inside it and report `partial`, naming the rest. A choice you cannot settle: take the reading that fits the Goal, say so under Open, and go on; two readings of the same thing with no new fact end in a report.

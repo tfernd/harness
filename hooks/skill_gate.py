@@ -28,6 +28,7 @@ MARKER = "Harness skill text: "
 MARKER_TAG = re.compile(r"Harness skill text: ([\w:-]+)")
 MAX_INJECTED = 9500
 LOADED_TAIL_BYTES = 2097152
+FAILED_RESULT = re.compile(rb'"is_error":\s*true')
 GATE_FOLDER = "skill-gate"
 FULL_KIND = "full"
 NOTE_KIND = "note"
@@ -82,9 +83,21 @@ def get_required(patterns: dict, relative: str, /) -> list[str]:
     return matched[True] or matched[False]
 
 
+def get_failed_ids(line: bytes, /) -> set[str]:
+
+    try:
+        blocks = json.loads(line)["message"]["content"]
+    except (ValueError, KeyError, TypeError):
+        return set()
+
+    return {str(block.get("tool_use_id")) for block in blocks if isinstance(block, dict) and block.get("is_error") is True} if isinstance(blocks, list) else set()
+
+
 def get_loaded(path: Path, /) -> set[str]:
 
     loaded: set[str] = set()
+    calls: dict[str, str] = {}
+    failed: set[str] = set()
     for line in read_tail(path, LOADED_TAIL_BYTES).split(b"\n"):
         if b'"Skill"' in line:
             try:
@@ -95,13 +108,15 @@ def get_loaded(path: Path, /) -> set[str]:
                 if isinstance(block, dict) and block.get("name") == "Skill":
                     skill = (block.get("input") or {}).get("skill")
                     if isinstance(skill, str):
-                        loaded.add(normalize(skill))
+                        calls[str(block.get("id"))] = normalize(skill)
         elif b"<command-name>" in line:
             loaded.update(normalize(name) for name in COMMAND_TAG.findall(line.decode(errors="replace")))
         if MARKER.encode() in line:
             loaded.update(normalize(name) for name in MARKER_TAG.findall(line.decode(errors="replace")))
+        if FAILED_RESULT.search(line):
+            failed |= get_failed_ids(line)
 
-    return loaded
+    return loaded | {skill for call_id, skill in calls.items() if call_id not in failed}
 
 
 def get_marker_folder(event: dict, /) -> Path | None:
