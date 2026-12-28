@@ -139,7 +139,7 @@ export const createSim = (input: { startMs: number; seed: number }): Sim => {
   const beginTurn = async (engine: Engine, agentId: string | undefined): Promise<void> => {
     world.turnSerial += 1
     const owner = agentId === undefined ? {} : { agentId }
-    await engine.dispatch('turn.start', { turnId: `turn-${world.turnSerial}`, ...owner }, acknowledge)
+    await engine.dispatch('turn.start', { turnId: `turn-${world.turnSerial}`, text: 'go', ...owner }, acknowledge)
   }
 
   const runMainTurn = async (engine: Engine): Promise<void> => {

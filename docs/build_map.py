@@ -47,8 +47,7 @@ SITE_REPO = "https://github.com/tfernd/harness"
 THEME_SCRIPT = """  <script>
     try {
       const savedTheme = localStorage.getItem("harness-map-theme");
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      if (savedTheme === "dark" || (savedTheme === null && prefersDark)) document.documentElement.dataset.theme = "dark";
+      if (savedTheme !== "light") document.documentElement.dataset.theme = "dark";
       const savedTarget = localStorage.getItem("harness-map-target");
       if (savedTarget === "cortex" || savedTarget === "kiro") document.documentElement.dataset.target = savedTarget;
     } catch (error) {
@@ -607,6 +606,7 @@ def get_facts(root: Path, /) -> Facts:
         "agents": len(agents),
         "skills": len(skills),
         "hooks": len(scripts),
+        "parts": len(agents) + len(skills) + len(scripts),
         "headings": ", ".join(get_constant(turn, "STATUS_LINES", tuple)),
         "style_hash": get_fingerprint(root / ASSETS[0]),
         "script_hash": get_fingerprint(root / ASSETS[1]),
@@ -1438,7 +1438,7 @@ def make_site_head(key: str, facts: Facts, /) -> str:
         f'  <meta name="description" content="{html.escape(description)}">\n'
         '  <link rel="preconnect" href="https://fonts.googleapis.com">\n'
         '  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-        '  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">\n'
+        '  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">\n'
         f"{THEME_SCRIPT}\n"
         f'  <link rel="stylesheet" href="style.css?v={facts.values["style_hash"]}">{extra}'
     )

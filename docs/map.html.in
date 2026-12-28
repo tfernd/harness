@@ -18,14 +18,26 @@
     [[@site-bar home]]
 
     <header class="page-head">
+      <div class="hero">
+      <svg class="dial" viewBox="0 0 120 120" role="img" aria-label="{{parts}} parts: {{agents}} agents, {{skills}} skills and {{hooks}} hook scripts">
+        <circle class="dial-tick" cx="60" cy="60" r="42" pathLength="60"/>
+        <g transform="rotate(-90 60 60)">
+          <circle class="dial-ring kind-agent" cx="60" cy="60" r="53" pathLength="{{parts}}" style="--count: {{agents}}; --before: 0"/>
+          <circle class="dial-ring kind-skill" cx="60" cy="60" r="53" pathLength="{{parts}}" style="--count: {{skills}}; --before: {{agents}}"/>
+          <circle class="dial-ring kind-hook" cx="60" cy="60" r="53" pathLength="{{parts}}" style="--count: {{hooks}}; --before: calc({{agents}} + {{skills}})"/>
+        </g>
+        <text class="dial-total" x="60" y="66">{{parts}}</text>
+        <text class="dial-text" x="60" y="79">parts</text>
+      </svg>
       <div class="page-intro">
         <h1 class="page-title">Harness</h1>
         <p class="page-lede">A plugin for any coding agent (Claude Code, Cortex Code, Kiro): agents do the work, skills tell them how, and hooks enforce the rules.</p>
         <ul class="stats" aria-label="What ships">
-          <li><span class="stats-value">{{agents}}</span> agents</li>
-          <li><span class="stats-value">{{skills}}</span> skills</li>
-          <li><span class="stats-value">{{hooks}}</span> hook scripts</li>
+          <li class="kind-agent"><span class="stats-value">{{agents}}</span> agents</li>
+          <li class="kind-skill"><span class="stats-value">{{skills}}</span> skills</li>
+          <li class="kind-hook"><span class="stats-value">{{hooks}}</span> hook scripts</li>
         </ul>
+      </div>
       </div>
       <div class="card install" data-install>
         <div class="install-bar">
