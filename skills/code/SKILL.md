@@ -11,9 +11,11 @@ Language rules, given by a hook at your first edit of such a file (the Skill too
 
 ## Comments and docstrings
 
-- Match the surrounding code's comment density, docstring habit and idiom; a file with none gets none. Names, types, small
-  functions and tests carry the meaning, so rename (Naming below), split or type before commenting. When the project turns
-  the comment rules on (owner file, `lint`), the lint note says so: then no comments, no docstrings, no doc comments (`/** */`, `///`).
+- Add no comments, no docstrings and no doc comments (`/** */`, `///`), in any language, however many the file already has. Names,
+  types, small functions and tests carry the meaning, so rename (Naming below), split or type instead. Leave the old ones
+  unless the brief says to remove them. In Python and JavaScript or TypeScript a hook finds new ones, and a commit with one is refused; only
+  where the owner file turns that off (`lint`) do you follow the file's own habit.
+- Match the surrounding code's idiom in everything else.
 - Never a comment about a change: no `# removed X`, `# was Y`, `# now uses Z`, `# moved to`, no commented-out code.
   The diff and the commit message say it.
 - A missing branch raises with a message (`NotImplementedError`, `throw new Error`). Missing work goes in the
@@ -78,4 +80,4 @@ is_valid = is_positive and has_label and c in allowed
 
 ## What no tool checks
 
-Whether a name says enough, is true to the body, and is the domain owners' word: the reviewer reads for these (`harness:review`). Python split statements and missing annotations (and comments and docstrings, when the owner file turns those rules on) are checked by the lint hook (`harness:code-python`); other languages are not.
+Whether a name says enough, is true to the body, and is the domain owners' word: the reviewer reads for these (`harness:review`). Python split statements and missing annotations and new comments and docstrings are checked by the lint hook (`harness:code-python`), as are new comments in JavaScript and TypeScript; other languages are not.

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Python
 
-Match the surrounding code's comment density and idiom: `harness:code`. Tests: `harness:testing`. Never weaken a check to pass it.
+Match the surrounding code's idiom and add no comments: `harness:code`. Tests: `harness:testing`. Never weaken a check to pass it.
 
 ## Names
 

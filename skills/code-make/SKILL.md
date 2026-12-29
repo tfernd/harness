@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Makefile
 
-Match the surrounding code's comment density and idiom: `harness:code`. The `## ` text after a target is data that `make help` prints, so it stays.
+Match the surrounding code's idiom and add no comments: `harness:code`. The `## ` text after a target is data that `make help` prints, so it stays.
 Recipes are shell: `harness:code-shell`.
 
 ## Header

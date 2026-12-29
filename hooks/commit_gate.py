@@ -23,7 +23,7 @@ from typing import NamedTuple
 
 from common import find_project, get_git_index, get_inner_segments, resolve
 from guard import get_directory_after, get_written_paths, get_written_words, is_long_prefix
-from lint import find_new_findings, get_rules, is_in_scope
+from lint import FileChange, find_changed_findings, get_changed_paths, get_rules, is_in_scope
 from shell import Segment, get_segments
 
 SUBJECT = re.compile(r"(feat|fix|perf|refactor|test|docs|style|build|ci|chore|revert)(\([^()\s]+\))?!?: \S")
@@ -569,24 +569,6 @@ def run_git(arguments: list[str], cwd: str, deadline: float, /) -> str | None:
     return run.stdout.decode(errors="replace") if run.returncode == 0 else None
 
 
-def get_changed_paths(output: str, /) -> list[tuple[str | None, str | None]]:
-
-    tokens = output.split("\0")
-    changes: list[tuple[str | None, str | None]] = []
-    index = 0
-    while index + 1 < len(tokens) and tokens[index]:
-        status = tokens[index][0]
-        if status in "RC" and index + 2 < len(tokens):
-            changes.append((tokens[index + 1], tokens[index + 2]))
-            index += 3
-            continue
-        path = tokens[index + 1]
-        changes.append((None if status == "A" else path, None if status == "D" else path))
-        index += 2
-
-    return changes
-
-
 def get_file_counts(directory: str, is_all: bool, paths: list[str], is_adding: bool, added_paths: list[str], /) -> list[FileCount] | None:
 
     deadline = time.monotonic() + GIT_SECONDS
@@ -700,7 +682,7 @@ def describe_lint(lines: list[str], /) -> str:
     if len(lines) > MAX_LINT_LINES:
         shown.append(f"and {len(lines) - MAX_LINT_LINES} more")
 
-    return "this commit adds Python lint findings, fix each (or turn a rule off in the owner file under `lint`):\n" + "\n".join(shown)
+    return "this commit adds lint findings, fix each (or turn a rule off in the owner file under `lint`):\n" + "\n".join(shown)
 
 
 def get_lint_lines(directory: str, is_all: bool, paths: list[str], rules: list[str], /) -> list[str]:
@@ -709,22 +691,23 @@ def get_lint_lines(directory: str, is_all: bool, paths: list[str], rules: list[s
     top = run_git(["rev-parse", "--show-toplevel"], directory, deadline)
     has_head = run_git(["rev-parse", "--verify", "-q", "HEAD"], directory, deadline) is not None
     from_tree = (is_all or bool(paths)) and has_head
-    names = run_git(["diff", *(["HEAD"] if from_tree else ["--cached"]), "--name-status", "-M", "-z", "--diff-filter=ACMR", *(["--", *paths] if paths else [])], directory, deadline)
+    names = run_git(["diff", *(["HEAD"] if from_tree else ["--cached"]), "--name-status", "-M", "-z", "--diff-filter=ACMRD", *(["--", *paths] if paths else [])], directory, deadline)
     is_merging = run_git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], directory, deadline) is not None
     if top is None or names is None or is_merging:
         return []
     root = Path(top.strip())
-    changes = [(old, new) for old, new in get_changed_paths(names) if new and is_in_scope(root / new, root)]
+    changes = [(old, new) for old, new in get_changed_paths(names) if is_in_scope(root / (new or old or ""), root)]
     if len(changes) > MAX_LINT_FILES:
         return []
-    lines: list[str] = []
+    read: list[FileChange] = []
     for old, new in changes:
         if time.monotonic() >= deadline:
             return []
-        text = read_new_file(str(root), directory, new or "", from_tree, deadline)
+        text = read_new_file(str(root), directory, new, from_tree, deadline) if new else None
         head = run_git(["show", f"HEAD:{old}"], directory, deadline) if old and has_head else None
-        if text is not None:
-            lines += [f"{new}:{finding.line}: {finding.rule}: {finding.change}" for finding in find_new_findings(text, head, root, rules)]
+        if text is not None or not new:
+            read.append(FileChange(new or old or "", text, head))
+    lines = [f"{name}:{finding.line}: {finding.rule}: {finding.change}" for name, finding in find_changed_findings(read, root, rules)]
 
     return lines if time.monotonic() < deadline else []
 

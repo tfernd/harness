@@ -25,15 +25,24 @@ from pathlib import Path
 from typing import NamedTuple
 
 from common import find_project
+from js_comments import SUFFIXES as JS_SUFFIXES
+from js_comments import find_plain_comments
 
 RULES = ("comment", "docstring", "split", "untyped", "tensor", "tolerance")
 MAX_LINES = 10
+MAX_TURN_FILES = 200
+MAX_SOURCE = 60
 GIT_TIMEOUT_SECONDS = 5
 TOLERANCE_FUNCTIONS = frozenset({"assert_close", "allclose", "isclose"})
 TOLERANCE_KEYWORDS = frozenset({"rtol", "atol"})
 STANDARD_LIBRARY_MATH_MODULES = frozenset({"math", "cmath"})
 POSITIONAL_TOLERANCE_COUNTS = {"allclose": 4, "isclose": 4}
-SKIPPED_FOLDERS = frozenset({".venv", "node_modules", "site-packages"})
+SKIPPED_FOLDERS = frozenset({".venv", "node_modules", "site-packages", "vendor", "third_party", "dist"})
+MINIFIED_PART = ".min."
+TEXT_RULES = ("comment", "docstring")
+TYPED_JS_CONFIG = re.compile(r'"checkJs"\s*:\s*true')
+TYPED_JS_MARK = re.compile(r"^//\s*@ts-check\b", re.M)
+TYPED_JS_FILES = ("tsconfig.json", "jsconfig.json")
 DIRECTIVE = re.compile(r"(?:type:\s*ignore(?:\[[^\]]*\])?|noqa(?::\s*[A-Za-z]+\d+(?:\s*,\s*[A-Za-z]+\d+)*)?|pyright:\s*(?:ignore|basic|strict|standard)\b.*|ruff:\s*(?:noqa|isort:\s*\w+).*|fmt:\s*(?:off|on|skip)|pragma:\s*no (?:cover|branch).*|mypy:\s*(?:ignore\S*|strict|(?:dis|en)able-error-code.*|[a-z_-]+\s*=.*)|pylint:\s*(?:disable|enable)\b.*|isort:\s*\w+|ty:\s*ignore(?:\[[^\]]*\])?)\s*(?:#.*)?")
 LICENSE_WORDS = ("license", "copyright", "spdx")
 ENCODING_LINE = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")
@@ -64,6 +73,14 @@ class Style(NamedTuple):
 
     is_layout_owned: bool
     is_docstring_demanded: bool
+    has_js_types: bool
+
+
+class FileChange(NamedTuple):
+
+    name: str
+    text: str | None
+    head_text: str | None
 
 
 class Scan(NamedTuple):
@@ -112,6 +129,11 @@ def is_unformatted_ruff(ruff: dict, /) -> bool:
     return is_long and format_table.get("skip-magic-trailing-comma") is True
 
 
+def has_typed_javascript(root: Path, /) -> bool:
+
+    return any(TYPED_JS_CONFIG.search(read_source(root / name)) for name in TYPED_JS_FILES if (root / name).is_file())
+
+
 def get_style(root: Path, /) -> Style:
 
     ruff = read_ruff_config(root)
@@ -119,7 +141,7 @@ def get_style(root: Path, /) -> Style:
     is_layout_owned = has_black or (ruff is not None and not is_unformatted_ruff(ruff))
     selections = get_ruff_selections(ruff) if ruff is not None else []
 
-    return Style(is_layout_owned, any(DOCSTRING_SELECTION.fullmatch(item) for item in selections))
+    return Style(is_layout_owned, any(DOCSTRING_SELECTION.fullmatch(item) for item in selections), has_typed_javascript(root))
 
 
 def split_lines(text: str, /) -> list[str]:
@@ -360,7 +382,21 @@ def find_default_tolerances(tree: ast.Module, /) -> Iterator[tuple[str, int, str
             yield "tolerance", node.lineno, CHANGES["tolerance"]
 
 
-def find_findings(text: str, style: Style, rules: Sequence[str], /) -> list[Finding] | None:
+def find_script_findings(text: str, style: Style, rules: Sequence[str], /) -> list[Finding]:
+
+    if "comment" not in rules:
+        return []
+    has_types = style.has_js_types or TYPED_JS_MARK.search(text) is not None
+
+    return [Finding("comment", line, source, CHANGES["comment"]) for line, source in find_plain_comments(text, has_types)]
+
+
+def find_findings(text: str, style: Style, rules: Sequence[str], suffix: str, /) -> list[Finding] | None:
+
+    return find_script_findings(text, style, rules) if suffix in JS_SUFFIXES else find_python_findings(text, style, rules)
+
+
+def find_python_findings(text: str, style: Style, rules: Sequence[str], /) -> list[Finding] | None:
 
     try:
         tree = ast.parse(text)
@@ -377,31 +413,62 @@ def find_findings(text: str, style: Style, rules: Sequence[str], /) -> list[Find
         *(find_default_tolerances(tree) if "tolerance" in wanted else ()),
     ]
     lines = split_lines(text)
+    comments = dict(scan.comments)
 
-    return sorted((Finding(rule, line, lines[line - 1].strip(), change) for rule, line, change in raw), key=lambda finding: (finding.line, finding.rule))
+    return sorted((Finding(rule, line, comments[line].strip() if rule == "comment" else lines[line - 1].strip(), change) for rule, line, change in raw), key=lambda finding: (finding.line, finding.rule))
 
 
-def find_new_findings(text: str, head_text: str | None, root: Path, rules: Sequence[str], /) -> list[Finding]:
+def find_changed_findings(changes: Sequence[FileChange], root: Path, rules: Sequence[str], /) -> list[tuple[str, Finding]]:
 
     style = get_style(root)
-    found = find_findings(text, style, rules)
-    if found is None:
-        return []
-    if head_text is None:
-        return found
-    baseline = find_findings(head_text, style, rules)
-    if baseline is None:
-        return []
-    allowed = Counter((finding.rule, finding.source) for finding in baseline)
-    seen: Counter[tuple[str, str]] = Counter()
-    new: list[Finding] = []
-    for finding in found:
+    new: list[tuple[str, Finding]] = []
+    dropped: Counter[tuple[str, str]] = Counter()
+    for change in changes:
+        suffix = Path(change.name).suffix
+        found = find_findings(change.text, style, rules, suffix) if change.text is not None else []
+        baseline = find_findings(change.head_text, style, rules, suffix) if change.head_text is not None else []
+        if found is None or baseline is None:
+            continue
+        allowed = Counter((finding.rule, finding.source) for finding in baseline)
+        for finding in found:
+            identity = (finding.rule, finding.source)
+            if allowed[identity] > 0:
+                allowed[identity] -= 1
+            else:
+                new.append((change.name, finding))
+        dropped.update({identity: count for identity, count in allowed.items() if identity[0] in TEXT_RULES})
+    kept: list[tuple[str, Finding]] = []
+    for name, finding in new:
         identity = (finding.rule, finding.source)
-        seen[identity] += 1
-        if seen[identity] > allowed[identity]:
-            new.append(finding)
+        if dropped[identity] > 0:
+            dropped[identity] -= 1
+        else:
+            kept.append((name, finding))
 
-    return new
+    return kept
+
+
+def find_new_findings(text: str, head_text: str | None, root: Path, rules: Sequence[str], suffix: str, /) -> list[Finding]:
+
+    return [finding for _, finding in find_changed_findings([FileChange(f"file{suffix}", text, head_text)], root, rules)]
+
+
+def get_changed_paths(output: str, /) -> list[tuple[str | None, str | None]]:
+
+    tokens = output.split("\0")
+    changes: list[tuple[str | None, str | None]] = []
+    index = 0
+    while index + 1 < len(tokens) and tokens[index]:
+        status = tokens[index][0]
+        if status in "RC" and index + 2 < len(tokens):
+            changes.append((tokens[index + 1], tokens[index + 2]))
+            index += 3
+            continue
+        path = tokens[index + 1]
+        changes.append((None if status == "A" else path, None if status == "D" else path))
+        index += 2
+
+    return changes
 
 
 def read_head_text(path: Path, /) -> str | None:
@@ -414,9 +481,14 @@ def read_head_text(path: Path, /) -> str | None:
     return run.stdout if run.returncode == 0 else None
 
 
+def has_linted_suffix(path: Path, /) -> bool:
+
+    return path.suffix == ".py" or (path.suffix in JS_SUFFIXES and MINIFIED_PART not in path.name)
+
+
 def is_in_scope(path: Path, root: Path, /) -> bool:
 
-    return path.suffix == ".py" and root in path.parents and not SKIPPED_FOLDERS.intersection(path.relative_to(root).parts)
+    return has_linted_suffix(path) and root in path.parents and not SKIPPED_FOLDERS.intersection(path.relative_to(root).parts)
 
 
 def get_rules(config: dict, /) -> list[str]:
@@ -447,7 +519,11 @@ def main() -> int:
     path = (Path(cwd) / given).resolve()
     if not rules or not is_in_scope(path, root):
         return 0
-    findings = find_new_findings(read_source(path), read_head_text(path), root, rules)
+    head_text = read_head_text(path)
+    response = event.get("tool_response")
+    original = response.get("originalFile") if isinstance(response, dict) else None
+    before = head_text if head_text is not None or not isinstance(original, str) else original
+    findings = find_new_findings(read_source(path), before, root, rules, path.suffix)
     if findings:
         note = make_note(findings, str(path.relative_to(root)))
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}))
@@ -465,40 +541,61 @@ def run_git_lines(arguments: list[str], cwd: Path, /) -> list[str]:
     return [name for name in run.stdout.split("\0") if name] if run.returncode == 0 else []
 
 
-def get_changed_python_files(cwd: Path, /) -> list[Path]:
+def find_turn_comments(root: Path, rules: Sequence[str], since: float, /) -> list[str]:
+
+    wanted = [rule for rule in rules if rule in TEXT_RULES]
+    if not wanted:
+        return []
+    filters = ["--name-status", "-M", "-z", "--relative", "--diff-filter=ACMRD"]
+    has_head = bool(run_git_lines(["rev-parse", "--verify", "-q", "HEAD"], root))
+    pairs = get_changed_paths("\0".join([*run_git_lines(["diff", "HEAD" if has_head else "--cached", *filters], root), ""]))
+    pairs += [(None, name) for name in run_git_lines(["ls-files", "-z", "--others", "--exclude-standard"], root)]
+    changes: list[FileChange] = []
+    for old, new in pairs:
+        path = root / (new or old or "")
+        if not is_in_scope(path, root) or (new and not (path.is_file() and path.stat().st_mtime >= since)):
+            continue
+        changes.append(FileChange(new or old or "", read_source(path) if new else None, read_head_text(root / old) if old and has_head else None))
+    if len(changes) > MAX_TURN_FILES:
+        return []
+
+    return [f"{name}:{finding.line}: {finding.rule}: {finding.source[:MAX_SOURCE]}" for name, finding in find_changed_findings(changes, root, wanted)]
+
+
+def get_changed_files(cwd: Path, /) -> list[Path]:
 
     unstaged = run_git_lines(["ls-files", "-z", "--modified", "--others", "--exclude-standard"], cwd)
     staged = run_git_lines(["diff", "--cached", "-z", "--name-only", "--relative", "--diff-filter=ACMR"], cwd)
     candidates = [(cwd / name).resolve() for name in dict.fromkeys([*unstaged, *staged])]
 
-    return [path for path in candidates if path.suffix == ".py" and path.is_file()]
+    return [path for path in candidates if has_linted_suffix(path) and path.is_file()]
 
 
 def expand_paths(names: list[str], cwd: Path, /) -> list[Path]:
 
     paths = [(cwd / name).resolve() for name in names]
-    files = [file for path in paths for file in (sorted(path.rglob("*.py")) if path.is_dir() else [path])]
+    files = [file for path in paths for file in (sorted(item for item in path.rglob("*") if has_linted_suffix(item)) if path.is_dir() else [path])]
 
     return list(dict.fromkeys(file for file in files if file.is_file()))
 
 
 def run_cli(arguments: list[str], /) -> int:
 
-    parser = argparse.ArgumentParser(prog="harness-lint", description="Print the Python lint findings of the harness: the new ones against HEAD, or every one with --all.")
+    parser = argparse.ArgumentParser(prog="harness-lint", description="Print the lint findings of the harness: the new ones against HEAD, or every one with --all.")
     parser.add_argument("--all", action="store_true", help="print every finding, not only the new ones")
-    parser.add_argument("paths", nargs="*", help="files or folders; default: the changed and untracked .py files")
+    parser.add_argument("paths", nargs="*", help="files or folders; default: the changed and untracked Python and JavaScript files")
     parsed = parser.parse_args(arguments)
     cwd = Path.cwd()
     root, config = find_project(str(cwd))
     rules = get_rules(config)
-    files = expand_paths(parsed.paths, cwd) if parsed.paths else get_changed_python_files(cwd)
+    files = expand_paths(parsed.paths, cwd) if parsed.paths else get_changed_files(cwd)
     style = get_style(root)
     num_printed = 0
     for path in files:
         if not rules or not is_in_scope(path, root):
             continue
         text = read_source(path)
-        findings = find_findings(text, style, rules) or [] if parsed.all else find_new_findings(text, read_head_text(path), root, rules)
+        findings = find_findings(text, style, rules, path.suffix) or [] if parsed.all else find_new_findings(text, read_head_text(path), root, rules, path.suffix)
         for finding in findings:
             print(f"{path.relative_to(root)}:{finding.line}: {finding.rule}: {finding.change}")
             num_printed += 1

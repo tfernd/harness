@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Long lists and tool starters: `references/rules.md`, `references/biome-tsconfig.md`.
 
-Match the surrounding code's comment density and idiom: `harness:code`. Web pages: `harness:code-html-css`.
+Match the surrounding code's idiom and add no comments: `harness:code`. Web pages: `harness:code-html-css`.
 
 ## Runtime and form
 

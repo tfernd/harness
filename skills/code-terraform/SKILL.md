@@ -6,12 +6,12 @@ disable-model-invocation: true
 
 # Terraform
 
-HashiCorp's published style guide (`https://developer.hashicorp.com/terraform/language/style`, read for this skill) plus the owner's rules below. Match the surrounding code's comment density and idiom: `harness:code`.
+HashiCorp's published style guide (`https://developer.hashicorp.com/terraform/language/style`, read for this skill) plus the owner's rules below. Match the surrounding code's idiom and add no comments: `harness:code`.
 
 ## Format
 
 - Arguments first, nested blocks after, a blank line between; the order inside a resource is under "Naming and order".
-- Comments follow the surrounding code (`harness:code`); variable and output `description` arguments stay, they are data.
+- No new comments (`harness:code`); variable and output `description` arguments stay, they are data.
 
 ## Files
 

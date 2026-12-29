@@ -3080,7 +3080,22 @@ LINT_CASES = (
     lint("lint: a file that is not python gives no note", "x = 1  # why\n", path="a.txt"),
     lint("lint: a file under a virtual environment gives no note", "x = 1  # why\n", path=".venv/lib/a.py"),
     lint("lint: a file outside the project gives no note", "x = 1  # why\n", path="../outside.py"),
-    Case("lint: with the plugin defaults a comment and a docstring are not flagged", ("lint.py",), {"tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, config={}, files=(("a.py", '"""about"""\nx = 1  # why\n'),), is_silent=True),
+    Case("lint: with the plugin defaults a comment and a docstring are flagged", ("lint.py",), {"tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, "a.py:2: comment:", config={}, files=(("a.py", '"""about"""\nx = 1  # why\n'),)),
+    Case("lint: outside git a comment the file held before the edit is not flagged", ("lint.py",), {"tool_name": "Edit", "tool_input": {"file_path": f"{PROJECT}/a.py"}, "tool_response": {"originalFile": "x = 1  # why\n"}}, False, config={}, files=(("a.py", "x = 2  # why\n"),), is_silent=True),
+    lint("lint: an old comment on a line whose code changed is not new", "x = 2  # why\n", head="x = 1  # why\n"),
+    lint("lint: a vendored file is skipped", "x = 1  # why\n", path="vendor/a.py"),
+    lint("lint: a javascript line comment is reported", "const a = 1; // why\n", "a.js:1: comment: delete the comment", path="a.js"),
+    lint("lint: a javascript doc comment is reported once at its first line", "\n/**\n * Adds.\n */\nfunction add() {}\n", "a.js:2: comment:", path="a.js"),
+    lint("lint: a typescript comment is reported", "const a: number = 1; /* why */\n", "a.ts:1: comment:", path="a.ts"),
+    lint("lint: slashes in a string, a regex and a template are no comments", "const a = 'http://x', b = /[/*]\\/\\/'/g, c = `// no ${a + `/* no */`} // no`;\n", path="a.js"),
+    lint("lint: a comment inside a template expression is reported", "const a = `${1 /* why */}`;\n", "a.js:1: comment:", path="a.js"),
+    lint("lint: a division is not read as a regex", "const a = b / c; // why '\n", "a.js:1: comment:", path="a.js"),
+    *(lint(f"lint: a javascript directive is kept: {kept[:24]}", f"{kept}\nconst a = 1;\n", path="a.js") for kept in ("#!/usr/bin/env node", "// @ts-expect-error old API", "// eslint-disable-next-line no-console", "/* global chrome */", "// biome-ignore lint/style/x: y", "/*! kept banner */", "// Copyright 2026", "//# sourceMappingURL=a.js.map", "// ==UserScript==\n// @name x\n// ==/UserScript==")),
+    lint("lint: a sentence that opens with the word global is no directive", "// global state lives here\nconst a = 1;\n", "a.js:1: comment:", path="a.js"),
+    lint("lint: jsdoc types stay where the compiler reads them", "/** @type {number} */\nlet a;\n", path="a.js", files=(("jsconfig.json", '{"compilerOptions": {"checkJs": true}}'),)),
+    lint("lint: jsdoc types are comments where no compiler reads them", "/** @type {number} */\nlet a;\n", "a.js:1: comment:", path="a.js"),
+    lint("lint: a minified file is skipped", "a=1;// why\n", path="a.min.js"),
+    lint("lint: an old javascript comment stays silent", "const b = 2;\nconst a = 1; // old\n", path="a.js", head="const a = 1; // old\n"),
     lint("lint: the owner file can turn every rule off", "x = 1  # why\n", rules=()),
     lint("lint: the owner file can turn one rule off", "x = 1  # why\n", rules=("docstring", "split", "untyped")),
     lint("lint: the owner file keeps another rule on", "x = 1  # why\n", "a.py:1: comment:", rules=("comment",)),
@@ -3348,7 +3363,33 @@ def linted(name: str, command: str, blocks: bool, text: str = "", /, *, files: t
     return commit(name, command, blocks, text, files=files, git=setup, **options)
 
 
+STARTED_FILE = f"data/turns/{SESSION}.started"
+COMMENTS_FILE = f"data/turns/{SESSION}.comments"
+
+
+def turn_comments(name: str, blocks: bool, text: str = "", /, *, files: tuple[tuple[str, str], ...], setup: tuple[str, ...], marks: tuple[tuple[str, str], ...] = ((STARTED_FILE, "1"),), **options: object) -> Case:
+    options.setdefault("config", {})
+
+    return turn(name, "Done.", blocks, text, files=(*marks, *files), git=setup, **options)
+
+
+TURN_COMMENT_CASES = (
+    turn_comments("turn comments: a comment added by a shell command holds the turn", True, "a.py:1: comment: # why", files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n"))),
+    turn_comments("turn comments: a new untracked javascript file is read", True, "b.js:1: comment: why", files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("b.js", "let a; // why\n"))),
+    turn_comments("turn comments: a repository with no commit is read", True, "a.py:1: comment:", files=(), setup=("git init -q", rewrite("a.py", "x = 1  # why\n"))),
+    turn_comments("turn comments: an old comment in a changed file passes", False, files=(("a.py", "x = 1  # why\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 2  # why\ny = 1\n")), lacks="comment"),
+    turn_comments("turn comments: old comments moved to a new file pass", False, files=(("a.py", "x = 1  # why\ny = 2  # two\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n"), rewrite("b.py", "y = 2  # two\n")), lacks="comment"),
+    turn_comments("turn comments: a file last written before the turn passes", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n"), "touch -d '1 hour ago' a.py"), lacks="comment"),
+    turn_comments("turn comments: the same turn is held once, then only noted", False, "not held", files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n")), marks=((STARTED_FILE, "1"), (COMMENTS_FILE, "1"))),
+    turn_comments("turn comments: another lint rule does not hold the turn", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "def f(a):\n    return a\n")), lacks="untyped"),
+    turn_comments("turn comments: the owner file turns the check off", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n")), config={"lint": {"rules": ["untyped"]}}, lacks="comment"),
+    turn_comments("turn comments: no start mark passes", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n")), marks=(), lacks="comment"),
+    Case("turn comments: an owner prompt marks the start of the turn", ("turn.py", "reset"), {"session_id": SESSION, "prompt": "go", "transcript_path": "transcript.jsonl"}, False, config={}, wrote=(STARTED_FILE, "1")),
+)
 LINT_COMMIT_CASES = (
+    linted("commit lint: a new javascript comment is refused", COMMIT_COMMAND, True, "a.js:1: comment:", files=(("a.js", "let a; // why\n"),)),
+    linted("commit lint: a file split in two keeps its old comments", COMMIT_COMMAND, False, files=(("a.py", "x = 1  # why\ny = 2  # two\n"),), setup=(*LINT_BASE, "rm a.py", rewrite("b.py", "x = 1  # why\n"), rewrite("c.py", "y = 2  # two\n"), "git add -A")),
+    linted("commit lint: a copy beside the old comment is still refused", COMMIT_COMMAND, True, "b.py:1: comment:", files=(("a.py", "x = 1  # why\n"),), setup=(*LINT_BASE, rewrite("b.py", "x = 1  # why\n"), "git add -A")),
     linted("commit lint: a new comment is refused with path, line, rule and change", COMMIT_COMMAND, True, "a.py:1: comment: delete the comment", files=(("a.py", "x = 1  # why\n"),)),
     linted("commit lint: a new docstring is refused", COMMIT_COMMAND, True, "a.py:1: docstring: delete the docstring", files=(("a.py", '"""about"""\nx: int = 1\n'),)),
     linted("commit lint: a new split statement is refused", COMMIT_COMMAND, True, "a.py:1: split: join it onto one line", files=(("a.py", CALL_SPLIT),)),
@@ -3414,7 +3455,7 @@ def main() -> int:
     parser.add_argument("--hooks", type=Path, default=HOOKS, help="the hooks folder to judge")
     parser.add_argument("--threads", type=int, default=JOBS, help="cases at once")
     arguments = parser.parse_args()
-    every = [*COMMIT_CASES, *GUARD_CASES, *GENERIC_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *TOKEN_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
+    every = [*COMMIT_CASES, *GUARD_CASES, *GENERIC_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *TOKEN_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *TURN_COMMENT_CASES, *LINT_COMMIT_CASES]
     cases = [case for case in every if arguments.only in case.name]
     failures = 0
     with ThreadPoolExecutor(arguments.threads) as pool:

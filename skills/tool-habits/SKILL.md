@@ -45,7 +45,7 @@ early, cut the scope or skip a check.
 - Do not end a check in `|| true` or `|| echo`: it hides the exit code. zsh expands `=` at a word start, so quote an
   `echo` separator made of `=`.
 - Never filter a check's output by a word (`rg fail`, `grep error`): test names hold those words and the verdict line is lost. Send the output to a file under `/tmp/harness/<project>/`, print its last lines, and read the file for the rest (recipe: a long check).
-- After an edit of a `.py` file a lint note may list new findings (a statement on more than one line, a signature with no annotation; a comment or docstring when the project turns those rules on). Fix them in the unit's batch: a commit that adds one is refused.
+- After an edit of a Python or JavaScript file a lint note may list new findings (a comment, a docstring, a statement on more than one line, a signature with no annotation). Fix them in the unit's batch: a commit that adds one is refused, and new comments hold the end of the turn whatever tool wrote them.
 - Say what ran with its exit code and what did not run and why.
 - Recipes (discovery, the batch, a long check, a scoped gate when others edit the tree, an asserted edit, comparing with HEAD, a throwaway repository, web calls, an ML probe): `references/recipes.md`.
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from common import EDIT_TOOLS, TLDR_AFTER_LINES, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
+from lint import find_turn_comments, get_rules
 from skill_gate import get_written_project_files
 
 STATUS_LINES = ("I decided", "Went wrong", "Waiting on you")
@@ -45,6 +46,8 @@ PICTURE_FORMS = "a status table with 🟥 🟨 🟩 in its rows, solid bars like
 PICTURE_HOLD = f"the turn ran agents, so the status holds one picture: {PICTURE_FORMS}; add it and stop again"
 ANSWER_PICTURE_HOLD = f"the reply reports, compares, plans or explains with a list, a heading, a table or several paragraphs and no picture, so it holds one: {PICTURE_FORMS}; add it and stop again"
 TLDR_HOLD = "the reply runs {count} lines with no TL;DR after its last heading: keep the text, and end it with a block that opens with a \"TL;DR:\" line (the answer in one line), then the big picture (a metro line or a status table), then the status lines; stop again"
+COMMENT_HOLD = "files changed during this turn hold comments or docstrings that HEAD does not have, and a commit with them is refused. Take each out and put its meaning in a name (leave a file another session or the owner is editing, and say so), then stop again: {listed}"
+MAX_COMMENTS_SHOWN = 10
 REPORT_LINE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
 
 
@@ -278,6 +281,20 @@ def has_agent_call_anywhere(call_lines: list[str], /) -> bool:
     return any(line.split("\t", 1)[0] in AGENT_TOOLS for line in call_lines)
 
 
+def describe_turn_comments(session: str, root: Path, config: dict, /) -> str:
+
+    try:
+        since = get_state_path(session, "started").stat().st_mtime
+        found = find_turn_comments(root, get_rules(config), since)
+    except Exception:
+        return ""
+    if not found:
+        return ""
+    more = [f"and {len(found) - MAX_COMMENTS_SHOWN} more"] if len(found) > MAX_COMMENTS_SHOWN else []
+
+    return COMMENT_HOLD.format(listed="; ".join([*found[:MAX_COMMENTS_SHOWN], *more]))
+
+
 def stop(event: dict, root: Path, config: dict, /) -> int:
     session = event.get("session_id") or "unknown"
     calls_path, blocks_path = get_state_paths(session)
@@ -333,6 +350,13 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
         else:
             write_atomic(long_path, "1")
             hard.append(TLDR_HOLD.format(count=count))
+    comments_path = get_state_path(session, "comments")
+    comments = "" if is_deferred else describe_turn_comments(session, root, config)
+    if comments and comments_path.exists():
+        soft.append(comments)
+    elif comments:
+        write_atomic(comments_path, "1")
+        hard.append(comments)
     held = "\n".join(hard)
     previous = blocks_path.read_text() if blocks_path.exists() else ""
     if hard and held != previous:
@@ -410,6 +434,9 @@ def main() -> int:
         long_path = get_state_path(session, "long")
         if not is_app_prompt and long_path.exists():
             long_path.unlink()
+        if not is_app_prompt:
+            get_state_path(session, "comments").unlink(missing_ok=True)
+            write_atomic(get_state_path(session, "started"), "1")
         if is_app_prompt and deferred_path.exists():
             guidance = get_batch_close_guidance(str(event.get("prompt") or ""), read_transcript(event.get("transcript_path") or ""))
             if guidance:

@@ -78,7 +78,7 @@ HOOK_WIRES = (
     ("report_gate.py", "report sections", "check", ("agents", "skill:report")),
     ("progress.py", "agent progress note", "inject", ("main",)),
     ("tokens.py", "tokens left", "inject", ("main", "agents")),
-    ("lint.py", "Python style findings", "inject", ("main", "agents", "skill:code-python")),
+    ("lint.py", "new comments, Python style", "inject", ("main", "agents", "skill:code-python")),
     ("turn.py", "closing status", "check", ("main",)),
 )
 WIRE_KINDS = (
@@ -296,7 +296,7 @@ HOOK_JOBS = {
     "context.py": "Starts every session and agent with the tool habits.",
     "skill_gate.py": "Hands an agent the rules for a kind of file before its first edit of one (a one-line note on a read), and the commit rules before a commit.",
     "turn.py": "Holds the main session's turn until it ends with a closing status.",
-    "lint.py": "Notes a new split statement or missing annotation in a Python file after an edit, and a comment or docstring when the owner turns those rules on.",
+    "lint.py": "Notes a new comment in a Python or JavaScript file after an edit, and in Python a new docstring, split statement or missing annotation.",
 }
 LEVELS = (
     Level("stopped", "Stops the call", "never runs", "The call never runs; the agent is told which rule fired and what to do instead.", "stop the call"),
@@ -343,7 +343,7 @@ RULES = (
     Rule("The rules for a kind of file arrive before its first edit", "reminder", "skill_gate.py"),
     Rule("The main session gets a note of what each agent is doing", "reminder", "progress.py"),
     Rule("Every session and agent sees how many tokens it has left", "reminder", "tokens.py"),
-    Rule("A new Python split statement or missing annotation gets a note (comments and docstrings when turned on)", "reminder", "lint.py"),
+    Rule("A new comment, docstring, split statement or missing annotation gets a note", "reminder", "lint.py"),
     Rule("A shell write outside the scratch folder gets a note", "reminder", "guard.py"),
     Rule("The tool habits go in front of every session and agent", "advice", "context.py"),
 )
