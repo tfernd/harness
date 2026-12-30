@@ -12,8 +12,6 @@ import argparse
 import ast
 import codecs
 import io
-import json
-import os
 import re
 import subprocess
 import sys
@@ -29,9 +27,6 @@ from js_comments import SUFFIXES as JS_SUFFIXES
 from js_comments import find_plain_comments
 
 RULES = ("comment", "docstring", "split", "untyped", "tensor", "tolerance")
-MAX_LINES = 10
-MAX_TURN_FILES = 200
-MAX_SOURCE = 60
 GIT_TIMEOUT_SECONDS = 5
 TOLERANCE_FUNCTIONS = frozenset({"assert_close", "allclose", "isclose"})
 TOLERANCE_KEYWORDS = frozenset({"rtol", "atol"})
@@ -498,39 +493,6 @@ def get_rules(config: dict, /) -> list[str]:
     return [rule for rule in rules if rule in RULES] if isinstance(rules, list) else []
 
 
-def make_note(findings: list[Finding], name: str, /) -> str:
-
-    lines = [f"{name}:{finding.line}: {finding.rule}: {finding.change}" for finding in findings[:MAX_LINES]]
-    if len(findings) > MAX_LINES:
-        lines.append(f"and {len(findings) - MAX_LINES} more")
-
-    return "New lint findings in the file you just wrote (fix these in the unit's final batch, together with the rest, and do not rerun the linter after each edit):\n" + "\n".join(lines)
-
-
-def main() -> int:
-    event = json.load(sys.stdin)
-    tool_input = event.get("tool_input") or {}
-    given = tool_input.get("file_path")
-    if event.get("tool_name") not in ("Edit", "Write") or not isinstance(given, str) or not given:
-        return 0
-    cwd = event.get("cwd") or os.getcwd()
-    root, config = find_project(cwd)
-    rules = get_rules(config)
-    path = (Path(cwd) / given).resolve()
-    if not rules or not is_in_scope(path, root):
-        return 0
-    head_text = read_head_text(path)
-    response = event.get("tool_response")
-    original = response.get("originalFile") if isinstance(response, dict) else None
-    before = head_text if head_text is not None or not isinstance(original, str) else original
-    findings = find_new_findings(read_source(path), before, root, rules, path.suffix)
-    if findings:
-        note = make_note(findings, str(path.relative_to(root)))
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}))
-
-    return 0
-
-
 def run_git_lines(arguments: list[str], cwd: Path, /) -> list[str]:
 
     try:
@@ -539,27 +501,6 @@ def run_git_lines(arguments: list[str], cwd: Path, /) -> list[str]:
         return []
 
     return [name for name in run.stdout.split("\0") if name] if run.returncode == 0 else []
-
-
-def find_turn_comments(root: Path, rules: Sequence[str], since: float, /) -> list[str]:
-
-    wanted = [rule for rule in rules if rule in TEXT_RULES]
-    if not wanted:
-        return []
-    filters = ["--name-status", "-M", "-z", "--relative", "--diff-filter=ACMRD"]
-    has_head = bool(run_git_lines(["rev-parse", "--verify", "-q", "HEAD"], root))
-    pairs = get_changed_paths("\0".join([*run_git_lines(["diff", "HEAD" if has_head else "--cached", *filters], root), ""]))
-    pairs += [(None, name) for name in run_git_lines(["ls-files", "-z", "--others", "--exclude-standard"], root)]
-    changes: list[FileChange] = []
-    for old, new in pairs:
-        path = root / (new or old or "")
-        if not is_in_scope(path, root) or (new and not (path.is_file() and path.stat().st_mtime >= since)):
-            continue
-        changes.append(FileChange(new or old or "", read_source(path) if new else None, read_head_text(root / old) if old and has_head else None))
-    if len(changes) > MAX_TURN_FILES:
-        return []
-
-    return [f"{name}:{finding.line}: {finding.rule}: {finding.source[:MAX_SOURCE]}" for name, finding in find_changed_findings(changes, root, wanted)]
 
 
 def get_changed_files(cwd: Path, /) -> list[Path]:
@@ -604,10 +545,4 @@ def run_cli(arguments: list[str], /) -> int:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--cli"]:
-        sys.exit(run_cli(sys.argv[2:]))
-    try:
-        sys.exit(main())
-    except Exception as error:
-        print(f"the harness lint hook failed and let the call run: {error!r}", file=sys.stderr)
-        sys.exit(1)
+    sys.exit(run_cli(sys.argv[1:]))

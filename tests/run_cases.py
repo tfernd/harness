@@ -18,7 +18,6 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -42,49 +41,6 @@ WEEK_AGO = (datetime.now(UTC).date() - timedelta(days=7)).isoformat()
 OWNER_PROJECT_ENTRY = ("data/user.json", json.dumps({"projects": {ROOT + "/project": NO_ASKING}}))
 GIT_MARK = (".git/HEAD", "ref: refs/heads/main\n")
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "case", "GIT_AUTHOR_EMAIL": "case@localhost", "GIT_COMMITTER_NAME": "case", "GIT_COMMITTER_EMAIL": "case@localhost"}
-BUSY_CALLS = ("Agent", "Edit", "Edit")
-STATUS_LINES = "**Done.**\n\nI decided: nothing\nWent wrong: nothing\nWaiting on you: nothing"
-FULL_STATUS = "| part | state |\n| --- | --- |\n| all | 🟢 |\n\n" + STATUS_LINES
-PROGRESS = "Progress: two files are written, the third agent is still running."
-OLD_CARD = (
-    "| Score | Value | Why |\n| --- | --- | --- |\n| Task | 5/5 | done |\n| Brief | 4/5 | clear |\n| Ease | 5 | easy |\n\n"
-    "**What would have helped:** nothing\n\n**How I would do it again:** the same"
-)
-OLD_REPORT = f"## Answer\nDone.\n## REPORT CARD\n{OLD_CARD}"
-REPORT_SECTIONS = (
-    ("Answer", "Changed one file."),
-    ("Not proven", "- nothing was left unrun, every check ran"),
-    ("Departures", "- unasked: a default of 3 retries, the caller had none"),
-    ("Open", "none"),
-    ("Feedback", "none"),
-    ("Verdict", "done: the unit is complete"),
-)
-REQUIRED_HEADINGS = ("Answer", "Not proven", "Departures", "Verdict")
-OPTIONAL_HEADINGS = ("Open", "Feedback")
-BARE_DEPARTURES = ("none", "None.", "- nothing", "*none*", "")
-AGENT_TYPES = ("harness:worker", "harness:scout", "harness:planner", "harness:reviewer", "harness:designer", "harness:sage", "Explore", "custom")
-HARNESS_AGENTS = ("harness:worker", "harness:scout", "harness:planner", "harness:reviewer", "harness:designer", "harness:researcher", "harness:sage")
-
-
-def build_report(sections: list[tuple[str, str]], /) -> str:
-    return "\n".join(f"## {heading}\n{body}" for heading, body in sections)
-
-
-def make_report(
-    *, skip: str = "", headings: tuple[str, ...] = (), replace: tuple[str, str] = ("", ""), fill: dict[str, str] | None = None
-) -> str:
-
-    bodies = {replace[0]: replace[1], **(fill or {})}
-    sections = [(heading, bodies.get(heading, body)) for heading, body in REPORT_SECTIONS]
-
-    return build_report([(heading, body) for heading, body in sections if heading != skip and (not headings or heading in headings)])
-
-
-def reorder_report(*headings: str) -> str:
-
-    bodies = dict(REPORT_SECTIONS)
-
-    return build_report([(heading, bodies[heading]) for heading in headings])
 
 
 class Case(NamedTuple):
@@ -98,7 +54,6 @@ class Case(NamedTuple):
     files: tuple[tuple[str, str], ...] = ()
     wrote: tuple[str, str] | None = None
     not_wrote: tuple[str, str] | None = None
-    transcript: tuple[dict, ...] = ()
     is_exit_one: bool = False
     plugin_root: str = ""
     lacks: str = ""
@@ -112,15 +67,9 @@ class Case(NamedTuple):
     context: str = ""
     context_lacks: str = ""
     git: tuple[str, ...] = ()
-    home: str = ""
     is_silent: bool = False
     start: str = ""
     max_seconds: float = 0.0
-    holds: tuple[str, ...] = ()
-    env: tuple[tuple[str, str], ...] = ()
-
-
-
 
 def bash(name: str, command: str, blocks: bool, text: str = "", /, *, config: dict | None = STRICT, **options: object) -> Case:
     event = {"tool_name": "Bash", "tool_input": {"command": command}}
@@ -134,27 +83,6 @@ def agent_bash(name: str, command: str, blocks: bool, text: str = "", /, *, conf
     return Case(name, ("guard.py",), event, blocks, text, config, **options)
 
 
-def background_bash(name: str, command: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-    event = {"tool_name": "Bash", "tool_input": {"command": command, "run_in_background": True}}
-
-    return Case(name, ("guard.py",), event, blocks, text, STRICT, **options)
-
-
-def write_call(name: str, path: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-    event = {"tool_name": "Write", "tool_input": {"file_path": path}}
-
-    return Case(name, ("guard.py",), event, blocks, text, STRICT, **options)
-
-
-def pattern(name: str, command: str, fixed: str, /, **options: object) -> Case:
-
-    tool_input = {"command": command, "description": "d"}
-    event = {"tool_name": "Bash", "tool_input": tool_input}
-
-    return Case(name, ("guard.py",), event, False, "pattern position", STRICT, updated={**tool_input, "command": fixed}, **options)
-
-
-PROJECT = f"{ROOT}/project"
 SCRATCHPAD = f"/tmp/claude-{os.getuid()}/case-project/case-session/scratchpad"
 
 
@@ -167,12 +95,8 @@ def delay(name: str, command: str, fixed: str, /, *, text: str = "release delay"
 
 
 UV_CACHE = os.environ.get("UV_CACHE_DIR") or str(ACCOUNT_HOME / ".cache" / "uv")
-HEREDOC = "python3 - <<'EOF'\nfrom pathlib import Path\n{call}\nEOF"
 COMMIT = "git commit -m \"$(cat <<'EOF'\n{body}\nEOF\n)\""
-DELETE = "Agents delete nothing."
-TRACKED_CLEAN = ("git init -q", "git add -A", "git commit -qm base")
-TRACKED_CHANGED = (*TRACKED_CLEAN, "echo two >> tracked.txt")
-AGENT_DELETE = "Sub-agents delete nothing."
+DELETE = "agents delete only their own throwaway files"
 BYPASS = "starts Claude Code with its permission checks off"
 HISTORY = "owner's to run"
 ASK = '"permissionDecision": "ask"'
@@ -180,14 +104,20 @@ CLOUD = "writes to an AWS account"
 INSTALLER = "runs code that nobody has read"
 DBT_TEXT = "runs dbt against a target that is not a dev one"
 SNOW_TEXT = "is the owner's to run or approve"
-GLOB = "matches no file from"
-REPO = "project files change"
 SNOW_WRITE_FILES = (("write.sql", "create table t (a int);"), ("mixed.sql", "select 1;\n-- ok\ndelete from t;\n"))
 SNOW_READ_FILES = (
     ("read.sql", "select 1;\nshow tables;\n"),
     ("comment.sql", "-- drop table t;\n/* delete from t; */\nselect 1;\n"),
     ("literal.sql", "select 'delete from t; drop table t';\n"),
 )
+
+
+def read_call(name: str, path: str, blocks: bool, text: str = "", /, **options: object) -> Case:
+    event = {"tool_name": "Read", "tool_input": {"file_path": path}}
+
+    return Case(name, ("guard.py",), event, blocks, text, **options)
+
+
 GUARD_CASES = (
     bash("a package change asks the owner", "pip install x", True, '"permissionDecision": "ask"'),
     bash("a package change exits clean, so the call can run once accepted", "uv add x", True, "they are asked first", lacks="Blocked"),
@@ -196,12 +126,7 @@ GUARD_CASES = (
     bash("the package question needs no project file", "pip install x", True, '"permissionDecision": "ask"', config=None),
     bash("the owner's file turns the package question off", "pip install x", False, config=None, files=(("data/user.json", '{"guard": {"ask_packages": false}}'),)),
     bash("the package question runs in the home folder", "pip install x", True, '"permissionDecision": "ask"', config=None, cwd=""),
-    bash("the scratch rule is off in the home folder", "echo hi > AGENTS.md", False, config=None, cwd="", lacks=REPO),
     bash("rm in a root-level scratch folder is refused at the filesystem root", "rm /__scratch__/x.txt", True, DELETE, config=None, cwd="/"),
-    bash("the scratch rule is off at the filesystem root", "echo hi > /etc/harness-case-x", False, config=None, cwd="/", lacks=REPO),
-    bash("an override turns the scratch rule off", "echo hi > AGENTS.md", False, config={"guard": {"scratch": ""}}, lacks=REPO),
-    bash("a /tmp write gets no note", "echo hi > /tmp/x", False, config=None, is_silent=True),
-    bash("a write under the harness scratch folder gets no note", "echo hi > /tmp/harness/project/x", False, is_silent=True),
     bash("uvx asks the owner when the delay is off", "uvx ruff check src", True, '"permissionDecision": "ask"', config=NO_DELAY),
     bash("uv tool run asks the owner", "uv --quiet tool run ruff check src", True, '"permissionDecision": "ask"'),
     bash("uv tool install asks the owner", "uv tool install ruff", True, '"permissionDecision": "ask"'),
@@ -211,17 +136,7 @@ GUARD_CASES = (
     bash("a history rewrite is refused, not asked", "git push --force", True, "Blocked by the harness guard", lacks="permissionDecision"),
     bash("rule id: a delete refusal names its rule", "rm a", True, "Blocked by the harness guard (rule: delete): "),
     bash("rule id: a history rewrite names its rule", "git push --force", True, "(rule: denied): "),
-    agent_bash("rule id: a sub-agent delete names its rule", "rm a", True, "(rule: agent_delete): "),
-    bash("rule id: a hidden command names its rule", "$CMD x", True, "(rule: hidden): "),
-    bash("delete: the refusal quotes the segment that tripped it inside a long command", "echo " + "a" * 100 + "; rm -f /dev/null; echo b", True, "Tripped by: `rm -f /dev/null`."),
-    bash("delete: a long segment is cut to 80 characters", "rm -f xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", True, "Tripped by: `rm -f xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...`."),
-    bash("delete: a tracked file with changes gets the owner's command", "rm tracked.txt", True, "`git rm -f tracked.txt`", git=TRACKED_CHANGED, files=(("tracked.txt", "one\n"),)),
-    bash("delete: a tracked file with no changes gets no git rm", "rm tracked.txt", True, "Tripped by", lacks="git rm -f", git=TRACKED_CLEAN, files=(("tracked.txt", "one\n"),)),
-    bash("delete: an untracked file gets no git rm", "rm loose.txt", True, "Tripped by", lacks="git rm -f", files=(("loose.txt", "one\n"),)),
-    bash("delete: a tracked folder with changes gets git rm -rf", "rm -r tracked_dir", True, "`git rm -rf tracked_dir`", git=(*TRACKED_CLEAN, "echo two >> tracked_dir/a.txt"), files=(("tracked_dir/a.txt", "one\n"),)),
-    bash("delete: a name with spaces stays one path in the owner's command", 'rm "my file.txt"', True, "`git rm -f 'my file.txt'`", git=(*TRACKED_CLEAN, "echo two >> 'my file.txt'"), files=(("my file.txt", "one\n"),)),
-    bash("delete: a git that hangs still refuses within the budget and gives no owner command", "rm tracked.txt", True, "Tripped by", lacks="git rm -f", git=(*TRACKED_CHANGED, "mkdir -p bin", "printf '#!/bin/sh\\nexec sleep 30\\n' > bin/git", "chmod +x bin/git"), files=(("tracked.txt", "one\n"),), env=(("PATH", ROOT + "/project/bin:" + os.environ["PATH"]),)),
-    agent_bash("delete: a sub-agent never gets a git rm command", "rm tracked.txt", True, "Tripped by", lacks="git rm -f", git=TRACKED_CHANGED, files=(("tracked.txt", "one\n"),)),
+    agent_bash("rule id: a sub-agent delete names its rule", "rm a", True, "(rule: delete): "),
     bash("refusal log: a refusal appends one line with the rule and the role", "rm a", True, wrote=("state/harness/project/refusals.jsonl", '"rule": "delete", "role": "main", "text": "rm a"')),
     agent_bash("refusal log: a sub-agent's refusal is logged as a sub-agent", "rm a", True, wrote=("state/harness/project/refusals.jsonl", '"role": "sub-agent"')),
     bash("refusal log: a secret refusal is not logged", "cat server.pem", True, "secret", not_wrote=("state/harness/project/refusals.jsonl", '"rule": "secret"')),
@@ -237,82 +152,22 @@ GUARD_CASES = (
     bash("a bare bash -c does not crash", "bash -c", False),
     bash("a script named like a command is no command string", 'bash -x "pip install y"', False),
     bash("the words of a plain find run nothing", "find . pip install y", False),
-    Case("a notebook under the temporary folder runs with no note", ("guard.py",), {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "/tmp/n.ipynb"}}, False, config=STRICT, is_silent=True),
     bash("an escaped letter stays in its word", r"p\ip install x", True),
     bash("git with options alone passes", "git --version", False),
     bash("uv with options alone passes", "uv --version", False),
-    bash("a positional parameter stays in a path", "echo a > /$1tmp/y", False),
-    bash("a tar made under the temporary folder runs with no note", "tar -cf /tmp/a.tar b", False, is_silent=True),
-    bash("a cd in a subshell does not move the next step", "(cd __scratch__); echo hi > AGENTS.md", False, REPO, is_unchanged=True),
     bash("an open backtick does not crash", "echo `ls", False),
     bash("a command after a parameter is still read", "echo ${X}; uv pip install y", True),
     bash("an open parameter does not crash", "echo ${X", False),
-    bash("an in-place edit of a missing file is no write", "sed -i s/a/b/ /tmp/nope.txt", False),
     bash("rm is refused", "rm x", True, DELETE),
     bash("git clean is refused", "git clean -fd", True, DELETE),
     bash("a plain git push is allowed", "git push -u origin topic", False),
-    bash("a failing glob is refused in zsh", "ls *.nothing", True, "matches no file"),
-    bash("a failing glob passes when the shell is not zsh", "ls *.nothing", False, shell="/bin/bash"),
-    bash("an option glob passes when the shell is not zsh", "grep -rn x --include=*.py .", False, shell="/bin/bash"),
-    bash("no shell at all judges no glob", "ls *.nothing", False, shell=""),
-    bash("a glob after a step that may write passes", "make && ls out/*.nothing", False),
-    bash("a glob after a redirect passes", "echo hi > __scratch__/t/o.txt; cat __scratch__/t/o.*", False),
-    bash("a glob after find -exec passes", "find . -name x -exec touch q1 \\; ; cat q*", False, config=None),
-    bash("a glob after a read still fails", "echo hi; ls *.nothing", True, "matches no file"),
-    pattern("an option glob after a step that may write is quoted", "make && grep -rn x --include=*.py .", "make && grep -rn x --include='*.py' ."),
-    bash("a glob in bash -c passes", "bash -c 'ls *.nothing'", False),
-    bash("an option glob in sh -c passes", "sh -c 'grep -rn x --include=*.py .'", False),
-    bash("a glob in zsh -c is refused", "zsh -c 'ls *.nothing'", True, "matches no file"),
-    bash("find from the root is refused", "find / -name tsc", True, "command -v tsc"),
-    bash("find from the root with a pipe is refused", "find / -name tsc -path '*bin*' 2>/dev/null | head -3", True, "walks the entire disk"),
-    bash("find from the home folder by tilde is refused", "find ~ -name x", True, "rg --files"),
-    bash("find from HOME is refused", "find $HOME -type f", True),
-    bash("find from quoted HOME is refused", 'find "$HOME" -name x', True),
-    bash("find from a system folder is refused", "find /usr -name x", True),
-    bash("find from a user's home folder is refused", "find /home/user -name x", True),
-    bash("find from a second wide path is refused", "find . /etc -name x", True),
-    bash("find from the root to depth four is refused", "find / -maxdepth 4 -name x", True),
-    bash("find from the root with no depth after a flag is refused", "find -L / -name x", True),
-    bash("find from the root to depth three passes", "find / -maxdepth 3 -name x", False),
-    bash("find from a system folder to depth one passes", "find /usr -maxdepth 1", False),
-    bash("find in the current folder passes", "find . -name x", False),
-    bash("find in a deep project path passes", "find /home/user/proj -maxdepth 2", False),
-    bash("find in a deep project path with no depth passes", "find /home/user/proj/src -name x", False),
-    bash("find in a three-part project path with no depth passes", "find /home/user/proj -name x", False),
-    bash("find by its path from the root is refused", "/usr/bin/find / -name x", True),
-    bash("find in a variable folder passes", 'find "$dir" -name x', False),
-    bash("find in a folder under home passes", "find ~/proj -name x", False),
-    bash("find with no path passes", "find -name x", False),
-    bash("find that names the root only in a pattern passes", "find . -path / -name x", False),
-    bash("echo of a find passes", "echo find / -name x", False),
-    bash("rg over the root files is refused", "rg --files /", True),
-    bash("rg of a pattern over home is refused", "rg foo ~", True),
-    bash("rg of a pattern over a project passes", "rg foo src", False),
-    bash("rg with a slash pattern over a project passes", "rg / src", False),
-    bash("rg files in a project with a glob passes", "rg --files -g '*.py'", False),
-    bash("rg over home with a depth of two passes", "rg --max-depth 2 foo ~", False),
-    bash("fd over the root is refused", "fd tsc /", True),
-    bash("fd over the root with a depth of two passes", "fd -d 2 tsc /", False),
-    bash("fd in the project passes", "fd tsc src", False),
-    background_bash("a wide find in the background is refused too", "find / -name tsc", True),
-    bash("a loop with no sleep passes", "while read line; do echo hi; done", False),
-    bash("curl writing into the repo runs with a note", "curl -o AGENTS.md http://x", False, is_unchanged=True, context="let this run"),
-    bash("curl with no output file passes", "curl http://x", False),
-    bash("wget with no option writes into the repo, with a note", "wget http://x", False, is_unchanged=True, context="let this run"),
-    bash("wget into a scratch folder passes", "wget -P __scratch__ http://x", False, lacks="let this run"),
-    bash("wget -O into the repo runs with a note", "wget -O AGENTS.md http://x", False, is_unchanged=True, context="let this run"),
     bash("unlink is refused", "unlink x", True, DELETE),
     bash("find -delete is refused", "find . -name x -delete", True, DELETE),
     bash("find without -delete passes", "find . -name x", False),
     bash("rm after a pushd into scratch is refused", "pushd __scratch__ && rm x.txt", True, DELETE, config={"guard": {"scratch": "__scratch__"}}, files=(("__scratch__/x.txt", ""),)),
     bash("rm after a pushd into a project folder is refused", "pushd sub && rm -rf x", True, DELETE, config={"guard": {"scratch": "__scratch__"}}, files=(("sub/x", ""),)),
     bash("rm after a popd is judged from an unknown folder", "pushd __scratch__ && popd && rm x.txt", True, DELETE, config={"guard": {"scratch": "__scratch__"}}, files=(("__scratch__/x.txt", ""),)),
-    bash("a copy into the repo runs with a note", "cp a AGENTS.md", False, is_unchanged=True),
-    bash("a plain sed passes", "sed -n 1p AGENTS.md", False),
-    bash("a sed -i in the repo runs with a note", "sed -i s/a/b/ AGENTS.md", False, is_unchanged=True),
     bash("an allowed uv command passes", "uv tree", False),
-    bash("listing a tar writes nothing", "tar -tf a.tar", False),
-    bash("cd past an option still knows its folder", "cd -P __scratch__/t && echo x > a.txt", False),
     bash("a <<- heredoc body is no command", "cat <<-EOF\nrm x\nEOF", False),
     bash("a forced git push is refused", "git push --force origin topic", True, "owner's to run"),
     bash("a +ref git push is refused", "git push origin +topic", True, "owner's to run"),
@@ -348,16 +203,6 @@ GUARD_CASES = (
     bash("git reset --hard is refused", "git reset --hard HEAD~1", True, "owner's to run"),
     bash("a broken owner's file keeps the hard rules", "git reset --hard HEAD~1", True, "owner's to run", config=None, files=(("data/user.json", "{bad"),)),
     bash("uv sync is refused", "uv sync", True, "owner's to run"),
-    bash("an unquoted glob is refused", "ls *.py", True, GLOB),
-    bash("a quoted glob is allowed", "ls '*.py'", False),
-    pattern("an unquoted word starting with = is quoted", "echo ==", "echo '=='"),
-    pattern("an unquoted =word after a pipe is quoted", "echo a | grep =x", "echo a | grep '=x'"),
-    bash("a quoted = word is untouched", "echo '=='", False, is_unchanged=True),
-    bash("a double-quoted = word is untouched", 'echo "=="', False, is_unchanged=True),
-    bash("an assignment is untouched", "FOO=bar echo hi", False, is_unchanged=True),
-    bash("an option with = is untouched", "ls --color=auto", False, is_unchanged=True),
-    bash("a = word inside [[ ]] is untouched", "[[ a == b ]] && echo y", False, is_unchanged=True),
-    pattern("an unquoted glob in an option is quoted", "grep --include=*.py x .", "grep --include='*.py' x ."),
     bash("a git clean dry run is allowed", "git clean -n", False),
     bash("a git clean long dry run is allowed", "git clean --dry-run -d", False),
     bash("a real git clean is refused", "git clean -fd", True, DELETE),
@@ -375,49 +220,12 @@ GUARD_CASES = (
     bash("shred in scratch is refused", "shred __scratch__/x.txt", True, DELETE, config={"guard": {"scratch": "__scratch__"}}),
     bash("rm with the scratch folder turned off is refused", "rm __scratch__/x.txt", True, DELETE, config={"guard": {"scratch": ""}}),
     bash("a guard key that is null drops no rule", "git push --force origin main", True, "rewrites history", config={"guard": None}),
-    bash("a glob that matches a file is allowed", "wc -l *.py", False, files=(("a.py", ""),)),
-    bash("a glob after a bare -- is an operand and stays unquoted", "wc -l -- -dir/x/*.py", False, files=(("-dir/x/a.py", ""),), is_unchanged=True),
-    bash("a loop over a glob that matches is allowed", "for name in *.py; do echo $name; done", False, files=(("a.py", ""),)),
-    bash("a glob that matches beside one that does not is refused", "ls *.py *.nothing", True, GLOB, files=(("a.py", ""),)),
-    bash("a glob is matched from the folder a cd reaches", "cd sub && ls *.py", True, GLOB, files=(("a.py", ""), ("sub/b.txt", ""))),
-    bash("a glob matches in the folder a cd reaches", "cd sub && ls *.py", False, files=(("sub/a.py", ""),)),
-    bash("a ** glob reaches every depth", "ls **/a.py", False, files=(("sub/deep/a.py", ""),)),
-    bash("a glob from an unknown folder is not judged", "cd $x && ls *.nothing", False),
-    bash("an absolute glob from an unknown folder is judged", "cd $x && ls /nothing-here/*.py", True, GLOB),
-    bash("a glob behind a variable is not judged", "ls $x/*.nothing", False),
-    bash("a glob with braces is not judged", "ls {a,b}/*.nothing", False),
-    pattern("a glob in an option from an unknown folder is quoted", "cd $x && grep --include=*.py x .", "cd $x && grep --include='*.py' x ."),
-    bash("a glob that matches nothing gets no command to run instead", "ls *.nomatch", True, "`rg --files -g '*.nomatch'`", lacks="Run instead"),
-    bash("the quoted fix of a failing glob passes", "ls '*.nomatch'", False),
-    pattern("an option glob is quoted on its value", "rg foo --include=*.py", "rg foo --include='*.py'"),
-    bash("of two globs that match nothing the first is named", "ls *.nomatch src/*.nope", True, "-g '*.nomatch'"),
-    bash("the quoted fix of two failing globs passes", "ls '*.nomatch' 'src/*.nope'", False),
-    bash("a glob word holding a quote is refused", "ls *.nomatch'x'", True, GLOB),
-    pattern("find -name with a glob that matches is quoted", "find . -name *.py", "find . -name '*.py'", files=(("a.py", ""),)),
-    pattern("rg -g with a glob that matches is quoted", "rg -g *.py x", "rg -g '*.py' x", files=(("a.py", ""),)),
-    pattern("grep --include with a glob that matches is quoted", "grep --include *.py x .", "grep --include '*.py' x .", files=(("a.py", ""),)),
-    bash("a matching glob after another command's -name is allowed", "ls -name *.py", False, files=(("a.py", ""),)),
-    bash("$? is no glob", "echo $?", False),
-    bash("a redirect over a project file runs with a note", "echo hi > AGENTS.md", False, REPO, is_unchanged=True),
-    bash("a redirect into scratch is allowed", "echo hi > __scratch__/t/x.txt", False),
-    bash("sed -i on a project file runs with a note", "sed -i s/a/b/ AGENTS.md", False, REPO, is_unchanged=True),
-    bash("a repo write beside a delete is refused with the delete message only", "echo hi > AGENTS.md; rm x", True, DELETE, lacks="lets this call pass"),
-    bash("python -c is not read as a shell", "python3 -c 'print(2 > 1)'", False),
-    bash("a python heredoc is not read as a shell", HEREDOC.format(call="print(2 > 1)"), False),
     bash("a heredoc body is no command", "cat <<'EOF'\nrm x\nEOF", False),
-    bash("a command after a heredoc is judged", "cat <<'EOF'\nx\nEOF\necho hi > AGENTS.md", False, REPO, is_unchanged=True),
-    bash("a here-string word is no argument", "cat <<< a*b", False),
     bash("a soft git reset is allowed", "git reset --soft HEAD~1", False),
     bash("a plain git reset is allowed", "git reset HEAD~1", False),
     bash("git rm is allowed", "git rm -q __scratch__/x", False),
-    bash("a project write inside bash -c runs with a note", "bash -c 'echo hi > AGENTS.md'", False, REPO, is_unchanged=True),
-    write_call("a Write under /tmp runs with no note", "/tmp/x.txt", False, is_silent=True),
-    write_call("a Write of a project file is allowed", "AGENTS.md", False),
     bash("rm is refused with no project", "rm x", True, DELETE, config=None),
     bash("a forced push is refused with no project", "git push -f", True, "owner's to run", config=None),
-    bash("a glob is refused with no project", "ls *.py", True, GLOB, config=None),
-    bash("a repo redirect is allowed with no project", "echo hi > AGENTS.md", False, config=None),
-    bash("a /tmp redirect is allowed with no project", "echo hi > /tmp/x", False, config=None),
     bash("uv sync asks with no project file", "uv sync", True, '"permissionDecision": "ask"', config=None),
     bash("bare uv run python is allowed with no project", "uv run python x.py", False, config=None),
     *(bash(f"refused: {command!r}", command, True, HISTORY, config=None) for command in (
@@ -555,38 +363,6 @@ GUARD_CASES = (
         "rg 'git reset --hard' docs",
         "echo 'git checkout -- .'",
     )),
-    *(bash(f"hidden: {command!r}", command, True, f"`{label}` runs where the guard cannot read", config=None) for command, label in (
-        ("g=git; $g reset --hard", "git reset --hard"),
-        ("G=git; ${G} reset --hard", "git reset --hard"),
-        ("g=git; a='reset --hard'; $g $a", "git reset --hard"),
-        ("$GIT stash drop", "git stash drop"),
-        ("$(echo git) reset --hard", "git reset --hard"),
-        ('bash -c "$(echo git reset --hard)"', "git reset --hard"),
-        ('bash <<< "git reset --hard"', "git reset --hard"),
-        ("bash <<'EOF'\ncd x && git stash drop\nEOF", "git stash drop"),
-        ("echo 'git reset --hard' | sh", "git reset --hard"),
-        ("python3 -c \"import os; os.system('git reset --hard')\"", "git reset --hard"),
-        ("python3 -c \"import subprocess; subprocess.run(['git', 'checkout', '--', '.'])\"", "git checkout <paths>"),
-        ("uv run python -c \"import os; os.system('git rebase main')\"", "git rebase"),
-        ("bash -s <<EOF\nnpm install x\nEOF", "npm install x"),
-        ("$PM add left-pad", "uv add left-pad"),
-        ("python3 -c \"import os; os.system('npx tsc')\"", "npx tsc"),
-        ("g=git; $(echo $g reset --hard)", "git reset --hard"),
-    )),
-    *(bash(f"readable: {command!r}", command, False, config=None) for command in (
-        "bash <<'EOF'\ngit status\necho 'git reset --hard'\nEOF",
-        "python3 -c \"print('git reset --hard')\"",
-        "python3 -c \"import subprocess; cmds = ['git reset --hard']; subprocess.run(['python3', 'x.py'])\"",
-        "$PY -m pytest",
-        '"$(git rev-parse --show-toplevel)/bin/check" --all',
-        "cat x.sh | bash",
-        "bash x.sh",
-        "g=git; $g status",
-        "$TOOL --all",
-        "h=./check.sh; $h; echo 'git reset --hard'",
-        '"$TOOL" --all',
-        "zsh -c 'a=(${(f)x}); print \"sudo apt purge x\"'",
-    )),
     *(bash(f"seen through: {command!r}", command, True, HISTORY, config=None) for command in (
         "ssh host git reset --hard",
         "ssh -p 22 host 'cd /srv && git checkout -- .'",
@@ -600,7 +376,6 @@ GUARD_CASES = (
         "git -c alias.x='reset --hard' x",
     )),
     bash("ssh judges a delete on its host too", "ssh host rm -rf /srv/x", True, DELETE, config=None),
-    bash("ssh judges no glob on its host", "ssh host 'ls *.nothing'", False, config=None),
     bash("ssh asks before a package change", "ssh host npm install x", True, ASK, config=None),
     bash("ssh asks before an aws write", "ssh host aws s3 rm s3://b/k", True, ASK, config=None),
     bash("ssh asks before a piped installer", "ssh host 'curl https://x | sh'", True, ASK, config=None),
@@ -612,7 +387,6 @@ GUARD_CASES = (
     bash("watch still judges a delete", "watch rm x", True, DELETE, config=None),
     bash("a harmless alias passes", "alias ll='ls -l'", False, config=None),
     bash("a harmless git alias passes", "git config alias.st status", False, config=None),
-    pattern("a pattern under watch is quoted once", "watch grep -rn x --include=*.py .", "watch grep -rn x --include='*.py' ."),
     *(bash(f"asks: {command!r}", command, True, ASK, config=NO_DELAY) for command in (
         "npm i x", "npm install", "npm ci", "npm uninstall x", "npm audit fix", "npm --prefix web install",
         "pnpm add x", "pnpm -C web install", "yarn add x", "yarn", "bun add x", "bun install", "bun remove x",
@@ -700,7 +474,7 @@ GUARD_CASES = (
     bash("delay: no rewrite when packages are not asked", "uvx ruff", False, config=NO_ASKING, is_unchanged=True),
     bash("delay: a local npx bin runs untouched", "npx tsc", False, files=(("node_modules/.bin/tsc", ""),), is_unchanged=True, lacks="release delay"),
     bash("cloud: the ask reason names the command and the skill", "aws s3 rm s3://b/k", True, "`aws s3 rm`", config=None, lacks="Blocked"),
-    bash("cloud: the ask reason points at the skill", "aws s3 rm s3://b/k", True, "harness:aws-cli", config=None),
+    bash("cloud: the ask reason points at the skill", "aws s3 rm s3://b/k", True, "harness:cloud", config=None),
     bash("cloud: an override lets aws writes run", "aws s3 rm s3://b/k", False, config={"guard": {"ask_cloud": False}}),
     bash("cloud: the owner's file turns the question off", "aws s3 rm s3://b/k", False, config=None, files=(("data/user.json", '{"guard": {"ask_cloud": false}}'),)),
     bash("cloud: an override of the cloud question keeps the package question", "pip install x", True, ASK, config={"guard": {"ask_cloud": False}}),
@@ -870,24 +644,15 @@ GUARD_CASES = (
     agent_bash("agent: the refusal tells the agent to report and leave the commit to the main session", "git commit -m x", True, "describe the change in your handback and the main session commits it"),
     agent_bash("agent: the refusal is hard", "git push", True, "Blocked by the harness guard", lacks="permissionDecision"),
     agent_bash("agent: the refusal names the smallest read form", "git branch foo", True, "`git branch --list`"),
-    agent_bash("agent: a git write inside python is refused as hidden", "python3 -c \"import subprocess; subprocess.run(['git', 'commit', '-m', 'x'])\"", True, "git commit"),
     bash("agent: the main session may commit", "git commit -m x", False, config=None),
     bash("agent: the main session may push", "git push origin main", False, config=None),
     bash("agent: the main session may create a pull request", "gh pr create --title t", False, config=None),
     bash("agent: the main session may stash", "git stash", False, config=None),
     Case("agent: an empty agent_id is the main session", ("guard.py",), {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}, "agent_id": ""}, False, config=None),
-    bash("a glob after [[ ]] is judged", "[[ -f x ]] && ls *.py", True, GLOB, config=None),
-    bash("a glob after $(( )) is judged", "echo $((1 + 1)) *.py", True, GLOB, config=None),
     bash("strict: python3 -m pip is refused", "python3 -m pip install x", True, HISTORY),
     bash("strict: python -mpip is refused", "python -mpip install x", True, HISTORY),
     bash("strict: uv run pip is refused", "uv run pip install x", True, HISTORY),
     bash("strict: uv run python -m pip is refused", "uv run python -m pip install x", True, HISTORY),
-    bash("strict: mv of a project file runs with a note", "mv AGENTS.md __scratch__/gone", False, REPO, is_unchanged=True),
-    bash("strict: mv inside scratch is allowed", "mv __scratch__/a __scratch__/b", False),
-    bash("strict: mv of a /tmp file into scratch is allowed", "mv /tmp/a __scratch__/b", False),
-    bash("strict: cp out of the project tree into scratch is allowed", "cp AGENTS.md __scratch__/copy", False),
-    bash("strict: cp -t names its destination", "cp -t . __scratch__/x", False, REPO, is_unchanged=True),
-    bash("strict: cp -t into scratch is allowed", "cp -t __scratch__ AGENTS.md", False),
     *(bash(f"allowed: {command!r}", command, False, config=None) for command in (
         "echo $((2 * 3))",
         "i=$(( i * 2 ))",
@@ -912,29 +677,10 @@ GUARD_CASES = (
         "git reset --soft HEAD~1",
         "git push origin main:main",
     )),
-    bash("strict: echo $(( 5 > 3 )) writes nothing", "echo $(( 5 > 3 ))", False),
-    bash('strict: [[ "$a" > "$b" ]] writes nothing', '[[ "$a" > "$b" ]] && echo y', False),
-    bash("strict: (( a > b )) writes nothing", "(( 5 > 3 )) && echo y", False),
-    bash("strict: a pipeline after a cd keeps the folder", "cd __scratch__ && make 2>&1 | tee out.log", False),
-    bash("strict: a later command after a pipeline keeps the folder", "cd __scratch__ && echo a | cat && echo hi > ok.txt", False),
-    bash("strict: a redirect at a pipeline's end keeps the folder", "cd __scratch__ && git log | head -3 > out.txt", False),
-    bash("strict: a cd in a pipeline leaves the folder unknown", "cd __scratch__ | cat; echo hi > ok.txt", False, REPO, is_unchanged=True),
-    bash("strict: a cd in the background leaves the folder unknown", "cd __scratch__ & echo hi > ok.txt; wait", False, REPO, is_unchanged=True),
-    bash("strict: a cd and its list in the background", "cd __scratch__ && echo a &\necho hi > ok.txt\nwait", False, REPO, is_unchanged=True),
-    bash("strict: a cd in a substitution leaves the folder", "x=$(cd __scratch__); echo hi > AGENTS.md", False, REPO, is_unchanged=True),
     bash("strict: a command after a redirect target is no target", "echo a >&2; rm x", True, DELETE),
     bash("strict: a malformed redirect does not swallow the next command", "echo a > ; rm x", True, DELETE),
-    bash("strict: a closed descriptor names no file", "echo a >&- b", False),
-    bash("strict: a cd after an ended pipeline keeps its folder", "echo a | cat; cd __scratch__; echo hi > ok.txt", False),
     bash("an argument after a process substitution is no command", "diff <(sort a) rm", False, config=None),
-    bash("strict: __scratch__/ is the scratch folder", "echo hi > __scratch__/x.txt", False, config={"guard": {"scratch": "__scratch__/"}}),
-    bash("strict: ./scratch is the scratch folder", "echo hi > __scratch__/x.txt", False, config={"guard": {"scratch": "./__scratch__"}}),
-    bash("strict: __scratch__/ still guards the rest", "echo hi > AGENTS.md", False, REPO, config={"guard": {"scratch": "__scratch__/"}}, is_unchanged=True),
-    bash("strict: a symlinked cwd is still inside", "echo hi > AGENTS.md", False, REPO, cwd="link", links=(("link", "project"),), is_unchanged=True),
-    bash("strict: a symlinked cwd still reaches __scratch__", "echo hi > __scratch__/x.txt", False, cwd="link", links=(("link", "project"),)),
-    bash("strict: a symlink in scratch to the project is a project write", "echo hi > __scratch__/out/AGENTS.md", False, REPO, links=(("project/__scratch__/out", "project"),), is_unchanged=True),
     bash("the project variable pins the rules past a cd", "uv sync", True, HISTORY, cwd="elsewhere", project_dir="project"),
-    bash("the project variable pins the writes too", "echo hi > ../project/AGENTS.md", False, REPO, cwd="elsewhere", project_dir="project", is_unchanged=True),
     bash("the project variable wins over a cwd's entry", "uv add x", True, "they are asked first", config=None, cwd="project", project_dir="elsewhere", files=(OWNER_PROJECT_ENTRY,)),
     bash("without the variable the walk goes up from cwd", "uv sync", True, HISTORY, cwd="project/__scratch__/t"),
     bash("without the variable a cwd outside takes no entry", "uv add x", True, "they are asked first", config=None, cwd="elsewhere", files=(OWNER_PROJECT_ENTRY,)),
@@ -944,13 +690,6 @@ GUARD_CASES = (
     bash("a folder below the git root takes the root's entry", "uv add x", False, config=None, cwd="project/sub", files=(OWNER_PROJECT_ENTRY, GIT_MARK)),
     bash("a repository kept in the home folder is no project root", "uv add x", False, config=None, cwd="project/sub", files=(("data/user.json", json.dumps({"projects": {ROOT + "/project/sub": NO_ASKING}})), ("../.git/HEAD", "ref: refs/heads/main\n"))),
     bash("with no git root the start folder is the project", "uv add x", True, "they are asked first", config=None, cwd="project/sub", files=(OWNER_PROJECT_ENTRY,)),
-    pattern("a quoted pattern keeps every other input field", "find . -name *.txt -print", "find . -name '*.txt' -print"),
-    bash("a pattern also in a heredoc body is refused", "cat <<'EOF'\n--include=*.py\nEOF\ngrep --include=*.py x .", True, "could not quote it safely"),
-    bash("a pattern glob written with a quote is refused", "grep --include=*.p'y' x .", True, "could not quote it safely"),
-    bash("a pattern beside a glob that matches nothing is refused for the glob", "ls *.nothing; find . -name *.py", True, "-g '*.nothing'", lacks="could not quote"),
-    bash("a glob that matches nothing names its folder", "ls *.nothing", True, f"matches no file from {PROJECT}, so zsh fails", lacks="Run instead"),
-    bash("the folder named is the one a cd reaches", "cd sub && ls *.py", True, f"from {PROJECT}/sub,", files=(("sub/b.txt", ""),)),
-    bash("a glob that matches nothing names its pattern", "ls src/*.nope", True, "`rg --files -g 'src/*.nope'` or `git ls-files`"),
     *(bash(f"refused delete: {command!r}", command, True, DELETE, config=None) for command in (
         "rm -rf node_modules",
         "rm -rf web/node_modules/x",
@@ -995,7 +734,7 @@ GUARD_CASES = (
     bash("a delete with a variable set to a literal is refused", 'd=build && rm -rf "$d"', True, DELETE, config=None),
     bash("shred is refused", "shred x.txt", True, DELETE, config=None),
     bash("git clean is refused", "git clean -fd", True, DELETE, config=None),
-    bash("the refusal names no trash folder and no rm in scratch", "rm a.txt", True, "a fresh run takes a new subfolder", config=None, lacks="__harness__/trash"),
+    bash("the refusal names no trash folder and no rm in scratch", "rm a.txt", True, "Anything else is the owner's to delete: leave it", config=None, lacks="__harness__/trash"),
     bash("rm of a scratch variable is refused", 'd=__scratch__/x && rm -rf "$d"', True, DELETE),
     bash("the fresh-run form of a scratch reset is refused", 'd=__scratch__/ctl && rm -rf "$d" && mkdir -p "$d"', True, DELETE),
     bash("rm -rf of a scratch path is refused", "rm -rf __scratch__/x", True, DELETE),
@@ -1004,9 +743,9 @@ GUARD_CASES = (
     bash("find -delete on scratch is refused", "find __scratch__ -delete", True, DELETE),
     bash("find -delete past an expression in scratch is refused", "find __scratch__/old -name '*.log' -delete", True, DELETE),
     bash("find in scratch with no delete passes", "find __scratch__ -name '*.log'", False),
-    agent_bash("a sub-agent is refused an rm in scratch with its own message", "rm -rf __scratch__/x", True, AGENT_DELETE, config=STRICT, lacks="give the owner"),
-    agent_bash("a sub-agent is refused a project rm with its own message", "rm a.txt", True, AGENT_DELETE, config=None, lacks="give the owner"),
-    bash("the main session is told to give the owner the command", "rm a.txt", True, "give the owner the command in the chat", config=None, lacks="Sub-agents"),
+    agent_bash("a sub-agent is refused an rm in scratch with its own message", "rm -rf __scratch__/x", True, DELETE, config=STRICT, lacks="give the owner"),
+    agent_bash("a sub-agent is refused a project rm with its own message", "rm a.txt", True, DELETE, config=None, lacks="give the owner"),
+    bash("the main session is told to give the owner the command", "rm a.txt", True, "say in your reply what should go, with the exact command", config=None, lacks="Sub-agents"),
     bash("rm in scratch after a popd is refused from the project root", "pushd sub && popd && rm __scratch__/x.txt", True, DELETE, files=(("sub/y", ""),)),
     bash("mkdir of a fresh scratch folder passes", "mkdir __scratch__/ctl-2", False),
     bash("the scratch refusal teaches no rm in scratch", "rm __scratch__/x", True, DELETE, lacks="where `rm` works"),
@@ -1015,212 +754,85 @@ GUARD_CASES = (
     bash("a variable of the outer shell is unknown in bash -c", 'd=__scratch__ && bash -c \' rm -rf "$d/x" \'', True, DELETE),
     bash("python -c code is not read as a shell string", 'python3 -c "rm = 1"', False, is_unchanged=True),
     bash("a scratch variable set in a subshell is unknown", '(d=__scratch__/x); rm -rf "$d"', True, DELETE),
-    bash("rm inside the Claude scratchpad is refused", f"rm -rf {SCRATCHPAD}/out", True, DELETE),
-        bash("rm in the scratchpad of another account is refused", f"rm -rf /tmp/claude-{os.getuid() + 1}/p/s/scratchpad/out", True, DELETE),
     bash("rm in a scratchpad outside a claude folder is refused", "rm -rf /tmp/p/scratchpad/out", True, DELETE),
     Case("an unexpected error in the guard lets the call run", ("guard.py",), {"tool_name": "Bash", "tool_input": "rm -rf /"}, False, "failed and let the call run", STRICT, is_exit_one=True),
 )
 
 
-def spawn(name: str, subagent_type: object, blocks: bool, text: str = "", /, *, tool: str = "Agent", config: dict | None = None, **options: object) -> Case:
-    tool_input = {"prompt": "do it", "description": "d"} if subagent_type is None else {"prompt": "do it", "description": "d", "subagent_type": subagent_type}
-
-    return Case(name, ("guard.py",), {"tool_name": tool, "tool_input": tool_input}, blocks, text, config, **options)
-
-
-GENERIC_TEXT = "a generic sub-agent"
-GENERIC_CASES = (
-    spawn("generic agent: general-purpose is refused", "general-purpose", True, GENERIC_TEXT),
-    spawn("generic agent: Explore is refused and mapped to scout", "Explore", True, "`Explore` becomes `harness:scout`"),
-    spawn("generic agent: Plan is refused and mapped to planner", "Plan", True, "`Plan` becomes `harness:planner`"),
-    spawn("generic agent: claude is refused", "claude", True, GENERIC_TEXT),
-    spawn("generic agent: no type is refused and mapped to worker", None, True, "or no type becomes `harness:worker`"),
-    spawn("generic agent: an empty type is refused", "", True, GENERIC_TEXT),
-    spawn("generic agent: a type with spaces around it is refused", " Explore ", True, GENERIC_TEXT),
-    spawn("generic agent: the Task tool name is refused too", "general-purpose", True, GENERIC_TEXT, tool="Task"),
-    spawn("generic agent: the refusal names its rule", "Plan", True, "rule: generic_agent"),
-    spawn("generic agent: the refusal says how the owner turns it off", "Plan", True, "guard.block_generic_agents"),
-    spawn("generic agent: a harness role passes", "harness:worker", False),
-    spawn("generic agent: fork passes", "fork", False),
-    spawn("generic agent: claude-code-guide passes", "claude-code-guide", False),
-    spawn("generic agent: a project's own agent passes", "data-checker", False),
-    spawn("generic agent: the off switch lets general-purpose run", "general-purpose", False, config={"guard": {"block_generic_agents": False}}),
-    spawn("generic agent: the owner's file lets an untyped spawn run", None, False, config=None, files=(("data/user.json", '{"guard": {"block_generic_agents": false}}'),)),
+OWN = "/tmp/harness/project"
+PAD = SCRATCHPAD
+ETC_LINK = (f"mkdir -p {OWN}/case-links && ln -sfn /etc {OWN}/case-links/etc",)
+THROWAWAY_RUNS = (
+    f"rm {OWN}/run/a.txt",
+    f"rm -f {OWN}/a.txt",
+    f"rm -rf {OWN}/run",
+    f"rmdir {OWN}/run",
+    f"unlink {OWN}/run/a.txt",
+    f"rm {OWN}/run/a {OWN}/run/b",
+    f"rm {OWN}/run/*.txt",
+    f"rm -- {OWN}/run/a",
+    f"rm '{OWN}/run/my file'",
+    f"rm -rf {PAD}/out",
+    f"rm {PAD}/run/*.log",
+    f"rmdir {PAD}/out",
+    f"unlink {PAD}/a.txt",
 )
-
-
-def read_call(name: str, path: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-    event = {"tool_name": "Read", "tool_input": {"file_path": path}}
-
-    return Case(name, ("guard.py",), event, blocks, text, **options)
-
-
-def spill_read(name: str, tool_input: dict, fixed: dict | None, /) -> Case:
-    event = {"tool_name": "Read", "tool_input": tool_input}
-    if fixed is None:
-        return Case(name, ("guard.py",), event, False, config=STRICT, is_unchanged=True, lacks="saved tool output")
-
-    return Case(name, ("guard.py",), event, False, "saved tool output", STRICT, updated=fixed, context="Page with `offset` and `limit`")
-
-
-SPILL_PATH = "/srv/u/state/projects/p/s/tool-results/b1.txt"
-SPILL_CASES = (
-    spill_read("spill read: a spilled output with no limit is capped", {"file_path": SPILL_PATH}, {"file_path": SPILL_PATH, "limit": 200}),
-    spill_read("spill read: the offset is kept", {"file_path": SPILL_PATH, "offset": 300}, {"file_path": SPILL_PATH, "offset": 300, "limit": 200}),
-    spill_read("spill read: a null limit is capped", {"file_path": SPILL_PATH, "limit": None}, {"file_path": SPILL_PATH, "limit": 200}),
-    spill_read("spill read: a limit is kept", {"file_path": SPILL_PATH, "limit": 50}, None),
-    spill_read("spill read: a normal path is untouched", {"file_path": "/srv/u/app/main.py"}, None),
-    spill_read("spill read: a similar folder name is untouched", {"file_path": "/srv/u/app/tool-results-old/a.txt"}, None),
-    spill_read("spill read: a file named tool-results is untouched", {"file_path": "/srv/u/app/tool-results"}, None),
+MADE = (f"mkdir -p {OWN}/run {PAD}",)
+THROWAWAY_CD_RUNS = (f"cd {OWN}/run && rm a.txt", f"cd {OWN} && rm -rf run", f"cd {PAD} && rm a.txt")
+THROWAWAY_REFUSED = (
+    "rm -rf /tmp/harness",
+    f"rm -rf {OWN}",
+    f"rm -rf {OWN}/",
+    f"rm -rf {OWN}/.",
+    f"rm {OWN}/*",
+    f"rm -rf {OWN}/run/..",
+    f"rm {OWN}/run/../../a",
+    f"rm {OWN}/../../etc/hostname",
+    f"rm {OWN}/*/a.txt",
+    f"rm {OWN}/r*/a.txt",
+    f"rm {OWN}/$x",
+    f"rm {OWN}/run/$(cat list)",
+    f"rm {OWN}/run/`cat list`",
+    f"rm {OWN}/{{a,b}}/c",
+    f"rm {OWN}/run/{{a,b}}",
+    "rm ~/tmp/harness/project/a",
+    "rm /tmp/harnessx/project/a",
+    "rm /tmp/project/a",
+    "rm tmp/harness/project/a",
+    f"rm {OWN}/run/a a.txt",
+    f"rm a.txt {OWN}/run/a",
+    f"rm {OWN}/run/a /etc/hostname",
+    f"rm {OWN}/run/a -- -kept",
+    f"rm -- -kept {OWN}/run/a",
+    f"shred {OWN}/run/a",
+    f"truncate -s 0 {OWN}/run/a",
+    f"find {OWN}/run -delete",
+    "rm -f",
+    f"cd {OWN}/run && rm ../../../a",
+    f"cd {OWN}/run && cd $x && rm a",
+    f"rm -rf {PAD}",
+    f"rm -rf {PAD}/..",
+    f"rm {PAD}/../a",
+    f"rm {PAD}/$x",
+    f"rm {PAD}/out a.txt",
+    f"rm /tmp/claude-{os.getuid()}/p/s/a",
+    f"rm /tmp/other-{os.getuid()}/p/scratchpad/a",
+    "rm /srv/scratchpad/a",
+    f"ssh host rm -rf {OWN}/run",
+    f"ssh host 'bash -c \"rm {PAD}/a\"'",
+    "rm /tmp/harness/other-project/run/a",
+    f"rm /tmp/claude-{os.getuid() + 1}/p/s/scratchpad/a",
 )
-
-
-TASK_OUTPUT = ROOT + "/project/tasks/x.output"
-TASK_HOLD = "tasks/x.output"
-JOBS_FILE = f"data/waits/{SESSION}.jobs"
-LOOKS_FILE = f"data/waits/{SESSION}.looks"
-MAIN_JOB = ((JOBS_FILE, f"x\t{TASK_OUTPUT}\t\t@PID@\t@START@\n"),)
-AGENT_JOB = ((JOBS_FILE, f"x\t{TASK_OUTPUT}\tagent-case1\t@PID@\t@START@\n"),)
-GONE_SHELL_JOB = ((JOBS_FILE, f"x\t{TASK_OUTPUT}\t\t99999999\t1\n"),)
-REUSED_PID_JOB = ((JOBS_FILE, f"x\t{TASK_OUTPUT}\t\t@PID@\t1\n"),)
-MALFORMED_THEN_JOB = ((JOBS_FILE, f"garbage\nx\t{TASK_OUTPUT}\t\tnot-a-pid\t1\nx\t{TASK_OUTPUT}\t\t@PID@\t@START@\n"),)
-MALFORMED_JOB = ((JOBS_FILE, f"garbage\nx\t{TASK_OUTPUT}\t\tnot-a-pid\t1\n"),)
-LOOKS_LIST = ((LOOKS_FILE, "[]"),)
-TASK_OUTPUT_FILE = (TASK_HOLD, "abc")
-LOOKED_NOW = ((LOOKS_FILE, '{"x": "3"}'), TASK_OUTPUT_FILE)
-LOOKED_BEFORE_GROWTH = ((LOOKS_FILE, '{"x": "1"}'), TASK_OUTPUT_FILE)
-LOOKED_BY_CLOCK = ((LOOKS_FILE, '{"x": 99999999999}'), TASK_OUTPUT_FILE)
-FOREGROUND_META = (("s/subagents/agent-agent-case1.meta.json", '{"requestShape": "foreground"}'),)
-BACKGROUND_META = (("s/subagents/agent-agent-case1.meta.json", '{"requestShape": "background"}'),)
-WORKFLOW_META = (("s/subagents/workflows/wf_a6f5e547-63c/agent-agent-case1.meta.json", '{"requestShape": "foreground", "inWorkflowRun": true}'),)
-WORKFLOW_META_OTHER_AGENT = (("s/subagents/workflows/wf_a6f5e547-63c/agent-agent-other.meta.json", '{"requestShape": "foreground", "inWorkflowRun": true}'),)
-FOREGROUND_EVENT = {"agent_id": "agent-case1", "transcript_path": "project/s.jsonl"}
-NO_JOB = ((JOBS_FILE, ""),)
-START_EVENT = {"agent_id": "agent-case1", "transcript_path": "project/s.jsonl", "tool_use_id": "toolu_echo"}
-MAIN_START_EVENT = {"transcript_path": "project/s.jsonl", "tool_use_id": "toolu_echo"}
-START_CALL = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_sleep", "name": "Bash", "input": {"command": "sleep 45 && echo job-done", "description": "d", "run_in_background": True}}, {"type": "tool_use", "id": "toolu_echo", "name": "Bash", "input": {"command": "echo waiting", "description": "d"}}]}}
-FOREGROUND_CALL = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_sleep", "name": "Bash", "input": {"command": "sleep 45", "description": "d"}}, {"type": "tool_use", "id": "toolu_echo", "name": "Bash", "input": {"command": "echo waiting", "description": "d"}}]}}
-START_ANSWER = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_sleep", "content": "Command running in background with ID: b1."}]}}
-AGENT_START_PENDING = (("s/subagents/agent-agent-case1.jsonl", json.dumps(START_CALL) + "\n"),)
-AGENT_START_ANSWERED = (("s/subagents/agent-agent-case1.jsonl", json.dumps(START_CALL) + "\n" + json.dumps(START_ANSWER) + "\n"),)
-AGENT_FOREGROUND_START = (("s/subagents/agent-agent-case1.jsonl", json.dumps(FOREGROUND_CALL) + "\n"),)
-MAIN_START_PENDING = (("s.jsonl", json.dumps(START_CALL) + "\n"),)
-NO_PROC = (("HARNESS_PROC_FOLDER", "/nonexistent-proc"),)
-
-
-def waiting(name: str, tool_input: dict, blocks: bool, text: str = "", /, *, tool: str = "Bash", files: tuple[tuple[str, str], ...] = MAIN_JOB, holds: tuple[str, ...] = (TASK_HOLD,), event: dict | None = None, **options: object) -> Case:
-    call = {"session_id": SESSION, "tool_name": tool, "tool_input": tool_input, **(event or {})}
-
-    return Case(name, ("guard.py",), call, blocks, text, STRICT, files=files, holds=holds, **options)
-
-
-def waits(name: str, command: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-
-    return waiting(name, {"command": command}, blocks, text, **options)
-
-
-def read_output(name: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-
-    return waiting(name, {"file_path": TASK_OUTPUT}, blocks, text, tool="Read", **options)
-
-
-def recorded(name: str, response: dict, /, *, wrote: str = "", not_wrote: str = "", event: dict | None = None, holds: tuple[str, ...] = (TASK_HOLD,)) -> Case:
-    call = {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": "sleep 30", "run_in_background": True}, "tool_response": response, "scratchpad_dir": ROOT + "/project/scratchpad", **(event or {})}
-
-    return Case(name, ("turn.py", "add"), call, False, config={}, holds=holds, wrote=(JOBS_FILE, wrote) if wrote else None, not_wrote=(JOBS_FILE, not_wrote) if not_wrote else None)
-
-
-REFUSED_WAITS = ("echo waiting", "echo stop; true", "true", ":", "date", "sleep 30", "sleep 2m", "sleep 3", "sleep 1; sleep 1", "wait", "wait 3", "pgrep -x node", "pgrep -x node && echo up || echo down", "ps -p 4242 -o etime=", "date '+%H:%M'; ps -o etime= -p 4242", "until [ -f done ]; do sleep 5; done", "until curl -sf http://localhost:5173; do sleep 1; done", "while pgrep -x node; do sleep 2; done", "while true; do python3 poll.py; sleep 60; done", "timeout 600 sh -c 'until [ -f done ]; do sleep 5; done'", "timeout 5 tail --pid=4242 -f /dev/null", "tail --pid 4242 -f /dev/null; git status", "until [ -f done ]; do sleep 5; done; python3 run.py", "until [ -f done ]; do sleep 5; done; tail -n 5 out.log", "cd sub; timeout 590 sh -c 'until grep -q exit out.log; do sleep 3; done'; cat out.log", "while [ ! -f done ]; do sleep 2; done; echo ok", "sleep 1m && cat out.log",)
-PASSED_NEAR_MISSES = ("sleep 60; git status", "sleep 6; python3 run.py", "sleep 3; git status", "sleep 5; python3 run.py", "sleep 0.5 && python3 run.py", "pkill -x x; sleep 1; python3 run.py", "pgrep node && pkill -x node", "ls", "echo hi > notes.txt", 'echo "$(curl -s localhost:80)"', "echo $HOME", "git status && echo ok", "python3 run.py", "ps aux | rg node", "for i in 1 2 3; do curl -sf http://localhost:5173; sleep 1; done", "while read line; do sleep 1; echo $line; done < list.txt", "while IFS= read -r line; do sleep 0.2; done < list.txt", "while read line; do echo $line; done < list.txt", "for i in 1 2; do sleep 1; done; python3 run.py", "tail -n 5 out.log", "make test; echo done",)
-WAIT_CASES = (
-    *(waits(f"wait: {command!r} is refused while a job runs", command, True, "(rule: wait): ") for command in REFUSED_WAITS),
-    *(waits(f"wait: {command!r} passes while a job runs", command, False) for command in PASSED_NEAR_MISSES),
-    waits("wait: a refusal tells to end the turn and where to wait instead", "echo waiting", True, "End the turn now with no tool call"),
-    waits("wait: a refusal names the run_in_background form", "sleep 30", True, "run_in_background: true"),
-    waits("wait: a refusal names the job", "sleep 30", True, "job x"),
-    waits("wait: a backgrounded sleep passes", "sleep 30", False, event={"tool_input": {"command": "sleep 30", "run_in_background": True}}),
-    waits("wait: a backgrounded until loop with a trailing read passes", "until [ -f done ]; do sleep 5; done; tail out.log", False, event={"tool_input": {"command": "until [ -f done ]; do sleep 5; done; tail out.log", "run_in_background": True}}),
-    waits("wait: a backgrounded curl loop passes", "for i in 1 2 3; do curl -sf http://localhost:5173; sleep 1; done", False, event={"tool_input": {"command": "for i in 1 2 3; do curl -sf http://localhost:5173; sleep 1; done", "run_in_background": True}}),
-    waits("wait: a backgrounded wait loop passes", "until [ -f done ]; do sleep 5; done", False, event={"tool_input": {"command": "until [ -f done ]; do sleep 5; done", "run_in_background": True}}),
-    waits("wait: a wait with no job recorded passes", "echo waiting", False, files=(), holds=()),
-    waits("wait: a recorded job that no process holds passes", "echo waiting", False, holds=()),
-    waits("wait: a recorded job that has exited passes a short sleep", "sleep 3", False, holds=()),
-    waits("wait: a recorded job that has exited leaves a sleep to pass", "sleep 30", False, holds=()),
-    waits("wait: a background sub-agent with no job of its own is refused for a foreground wait loop", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", True, "no job of yours is running", files=(*NO_JOB, *BACKGROUND_META), event=FOREGROUND_EVENT),
-    waits("wait: the main session with no job is refused for a foreground wait loop", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", True, "(rule: wait): ", files=NO_JOB),
-    waits("wait: a wait loop followed by work with no job says to put the work in its own call", "until [ -f done ]; do sleep 5; done; cat done", True, "its own call", files=NO_JOB),
-    waits("wait: a foreground sub-agent with no job is not refused for a wait loop", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", False, files=(*NO_JOB, *FOREGROUND_META), event=FOREGROUND_EVENT),
-    waits("wait: a backgrounded wait loop with no job passes", "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", False, files=NO_JOB, event={"tool_input": {"command": "timeout 175 sh -c 'until [ -f /x/all.done ]; do sleep 5; done'", "run_in_background": True}}),
-    waits("wait: a short sleep with no job passes", "sleep 3", False, files=NO_JOB),
-    waits("wait: a tail on a pid with no job is refused", "tail --pid=4242 -f /dev/null", True, "run_in_background: true", files=NO_JOB),
-    waits("wait: a long bounded tail on a pid with no job is refused", "timeout 5m tail --pid=4242 -f /dev/null", True, "run_in_background: true", files=NO_JOB),
-    waits("wait: a short bounded tail on a pid with no job passes", "timeout 5 tail --pid=4242 -f /dev/null", False, files=NO_JOB),
-    waits("wait: a kill then a short bounded tail passes while a job runs", "kill 4242; timeout 10 tail --pid=4242 -f /dev/null; ss -ltn", False),
-    waits("wait: a kill then a short bounded tail with options passes", "kill 4242 && timeout -k 2 5s tail --pid=4242 -f /dev/null", False, files=NO_JOB),
-    waits("wait: a tail of 30 s on a stopped process is refused", "kill 4242; timeout 30 tail --pid=4242 -f /dev/null", True, "(rule: wait): ", files=NO_JOB),
-    waits("wait: a timeout of 0 has no limit, so its tail is refused", "timeout 0 tail --pid=4242 -f /dev/null", True, "(rule: wait): ", files=NO_JOB),
-    waits("wait: a short tail repeated in a loop is refused", "while kill -0 4242; do timeout 5 tail --pid=4242 -f /dev/null; done", True, "(rule: wait): ", files=NO_JOB),
-    waits("wait: the timeout is read past its own options", "timeout -k 5 10m tail --pid=4242 -f /dev/null", True, "(rule: wait): ", files=NO_JOB),
-    waits("wait: a short bounded loop on a file with no job is still refused", "timeout 20 sh -c 'until [ -f done ]; do sleep 2; done'", True, "(rule: wait): ", files=NO_JOB),
-    waits("wait: a process holding another file is no pending job", "echo waiting", False, holds=("tasks/other.output",)),
-    waits("wait: no /proc lets a wait pass", "echo waiting", False, env=NO_PROC),
-    waits("wait: a sub-agent is refused for its own job", "echo waiting", True, "(rule: wait): ", files=AGENT_JOB, event={"agent_id": "agent-case1"}),
-    waits("wait: a sub-agent is not refused for the main session's job", "echo waiting", False, event={"agent_id": "agent-case1"}),
-    waits("wait: the main session is not refused for a sub-agent's job", "echo waiting", False, files=AGENT_JOB),
-    waits("wait: another session's job does not count", "echo waiting", False, event={"session_id": "other-session"}),
-    waits("wait: a foreground sub-agent is not refused for its own job", "echo waiting", False, files=(*AGENT_JOB, *FOREGROUND_META), event=FOREGROUND_EVENT),
-    waits("wait: a background sub-agent is refused for its own job", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, *BACKGROUND_META), event=FOREGROUND_EVENT),
-    waits("wait: a workflow sub-agent is not refused for its own job", "echo waiting", False, files=(*AGENT_JOB, *WORKFLOW_META), event=FOREGROUND_EVENT),
-    waits("wait: a background sub-agent is refused though a workflow folder exists", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, *BACKGROUND_META, *WORKFLOW_META_OTHER_AGENT), event=FOREGROUND_EVENT),
-    waits("wait: a workflow meta of another agent does not exempt", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, *WORKFLOW_META_OTHER_AGENT), event=FOREGROUND_EVENT),
-    waits("wait: a sub-agent with no meta file is refused for its own job", "echo waiting", True, "(rule: wait): ", files=AGENT_JOB, event=FOREGROUND_EVENT),
-    waits("wait: a sub-agent with a broken meta file is refused for its own job", "echo waiting", True, "(rule: wait): ", files=(*AGENT_JOB, ("s/subagents/agent-agent-case1.meta.json", "{bad")), event=FOREGROUND_EVENT),
-    waits("wait: the main session is refused though a foreground meta file exists", "echo waiting", True, "(rule: wait): ", files=(*MAIN_JOB, *FOREGROUND_META), event={"transcript_path": "project/s.jsonl"}),
-    read_output("wait: the first look at a running job's output passes", False, wrote=(LOOKS_FILE, '"x"')),
-    read_output("wait: a second look at unchanged output is refused", True, "its output has not changed since", files=(*MAIN_JOB, *LOOKED_NOW)),
-    read_output("wait: the refusal names the rule and the job", True, "(rule: wait): you already looked at the output of job x", files=(*MAIN_JOB, *LOOKED_NOW)),
-    read_output("wait: a look before the output grew passes", False, files=(*MAIN_JOB, *LOOKED_BEFORE_GROWTH)),
-    read_output("wait: a look recorded as a time passes", False, files=(*MAIN_JOB, *LOOKED_BY_CLOCK)),
-    read_output("wait: a second look at a job whose output cannot be sized passes", False, files=(*MAIN_JOB, (LOOKS_FILE, '{"x": "3"}'))),
-    read_output("wait: a read after the job exited passes", False, files=(*MAIN_JOB, *LOOKED_NOW), holds=()),
-    read_output("wait: a read with no /proc passes", False, files=(*MAIN_JOB, *LOOKED_NOW), env=NO_PROC),
-    waiting("wait: a read of another file passes", {"file_path": ROOT + "/project/a.py"}, False, tool="Read", files=(*MAIN_JOB, *LOOKED_NOW)),
-    waiting("wait: a read of a job that is not recorded passes", {"file_path": ROOT + "/project/tasks/y.output"}, False, tool="Read", files=(*MAIN_JOB, *LOOKED_NOW)),
-    waits(f"wait: a cat of the output the first time passes", f"cat {TASK_OUTPUT}", False),
-    waits(f"wait: a cat of unchanged output is refused", f"cat {TASK_OUTPUT}", True, "its output has not changed since", files=(*MAIN_JOB, *LOOKED_NOW)),
-    waits(f"wait: a tail of unchanged output is refused", f"tail -n 5 {TASK_OUTPUT}", True, "(rule: wait): ", files=(*MAIN_JOB, *LOOKED_NOW)),
-    waits(f"wait: a cat of the output after the job exited passes", f"cat {TASK_OUTPUT}", False, files=(*MAIN_JOB, *LOOKED_NOW), holds=()),
-    waits(f"wait: a backgrounded cat of unchanged output passes", f"cat {TASK_OUTPUT}", False, files=(*MAIN_JOB, *LOOKED_NOW), event={"tool_input": {"command": f"cat {TASK_OUTPUT}", "run_in_background": True}}),
-    Case("wait: the second look is refused after the first one was let through", ("guard.py",), {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": TASK_OUTPUT}}, True, "its output has not changed since", STRICT, files=(*MAIN_JOB, TASK_OUTPUT_FILE), holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": TASK_OUTPUT}}),)),
-    waits("wait: a sleep followed only by a read is refused while a job runs", "sleep 60; cat out.log", True, "(rule: wait): "),
-    waits("wait: a refusal of a sleeping loop followed by work says to put the work in its own call", "until [ -f done ]; do sleep 5; done; tail out.log", True, "its own call"),
-    waits("wait: a refusal of a bare wait does not talk of work after it", "echo waiting", True, lacks="its own call"),
-    waits("wait: the recorded shell gone while another process holds the file is not pending", "echo waiting", False, files=GONE_SHELL_JOB),
-    waits("wait: a reused pid with another start time is not pending", "echo waiting", False, files=REUSED_PID_JOB),
-    waits("refusal log: a wait refusal is logged with its rule", "echo waiting", True, wrote=("state/harness/project/refusals.jsonl", '"rule": "wait"')),
-    waits("wait: a background sub-agent's echo beside its own unanswered background start is refused", "echo waiting", True, "(rule: wait): ", files=(*NO_JOB, *BACKGROUND_META, *AGENT_START_PENDING), event=START_EVENT),
-    waits("wait: the main session's echo beside its own unanswered background start is refused", "echo waiting", True, "(rule: wait): ", files=(*NO_JOB, *MAIN_START_PENDING), event=MAIN_START_EVENT),
-    waits("wait: an answered background start is no pending job", "echo waiting", False, files=(*NO_JOB, *BACKGROUND_META, *AGENT_START_ANSWERED), event=START_EVENT),
-    waits("wait: a foreground sub-agent beside an unanswered background start is not refused", "echo waiting", False, files=(*NO_JOB, *FOREGROUND_META, *AGENT_START_PENDING), event=START_EVENT),
-    waits("wait: an unanswered start of another tool use that is not in the background passes", "echo waiting", False, files=(*NO_JOB, *BACKGROUND_META, *AGENT_FOREGROUND_START), event=START_EVENT),
-    waits("wait: a transcript path that does not exist passes", "echo waiting", False, files=NO_JOB, event={**START_EVENT, "transcript_path": "project/missing.jsonl"}),
-    waits("wait: a backgrounded start is never refused beside another unanswered start", "sleep 30", False, event={"tool_input": {"command": "sleep 30", "run_in_background": True}, **START_EVENT}, files=(*NO_JOB, *BACKGROUND_META, *AGENT_START_PENDING)),
-    read_output("wait: a read with the recorded shell gone passes inside the window", False, files=(*GONE_SHELL_JOB, *LOOKED_NOW)),
-    waits("wait: a jobs file with a malformed line still finds the valid job", "echo waiting", True, "(rule: wait): ", files=MALFORMED_THEN_JOB),
-    waits("wait: a jobs file with only malformed lines passes", "echo waiting", False, files=MALFORMED_JOB),
-    read_output("wait: a looks file holding a list passes", False, files=(*MAIN_JOB, *LOOKS_LIST)),
-    waits("wait: a looks file holding a list does not stop the later rules", f"cat {TASK_OUTPUT}; rm x.txt", True, "Agents delete nothing", files=(*MAIN_JOB, *LOOKS_LIST)),
-    Case("wait: a look refused by another rule is not remembered", ("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}, False, config=STRICT, files=MAIN_JOB, holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}; rm x.txt"}}),)),
-    Case("wait: a look let through is remembered with the output size", ("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}, True, "its output has not changed since", STRICT, files=(*MAIN_JOB, TASK_OUTPUT_FILE), holds=(TASK_HOLD,), before=((("guard.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": f"cat {TASK_OUTPUT}"}}),)),
-    recorded("wait: a background start with no process holding its output is not recorded", {"backgroundTaskId": "x"}, not_wrote="x\t", holds=()),
-    recorded("wait: a record keeps the pid and the start time of the holder", {"backgroundTaskId": "x"}, wrote="\t"),
-    Case("wait: a second record is appended and the first stays", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": "sleep 30", "run_in_background": True}, "tool_response": {"backgroundTaskId": "y"}, "scratchpad_dir": ROOT + "/project/scratchpad"}, False, config={}, files=MAIN_JOB, holds=(TASK_HOLD, "tasks/y.output"), wrote=(JOBS_FILE, "x\t")),
-    Case("wait: a second record is appended", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": "sleep 30", "run_in_background": True}, "tool_response": {"backgroundTaskId": "y"}, "scratchpad_dir": ROOT + "/project/scratchpad"}, False, config={}, files=MAIN_JOB, holds=(TASK_HOLD, "tasks/y.output"), wrote=(JOBS_FILE, "y\t")),
-    recorded("wait: a background start is recorded with its output path", {"backgroundTaskId": "x"}, wrote="x\t"),
-    recorded("wait: a sub-agent's background start is recorded with its agent", {"backgroundTaskId": "x"}, wrote="/tasks/x.output\tagent-case1", event={"agent_id": "agent-case1"}),
-    recorded("wait: a call moved to the background at its timeout is recorded", {"stdout": "", "stderr": "", "interrupted": False, "isImage": False, "noOutputExpected": False, "backgroundTaskId": "x", "timedOutAfterMs": 120000}, wrote="x\t", event={"tool_input": {"command": "python3 -c 'import time; time.sleep(400)'"}}),
-    recorded("wait: a foreground result records nothing", {"stdout": "", "stderr": ""}, not_wrote="x\t"),
-    recorded("wait: an id with a path separator records nothing", {"backgroundTaskId": "../x"}, not_wrote="x"),
+THROWAWAY_CASES = (
+    *(bash(f"throwaway delete runs: {command!r}", command, False, config=None, is_silent=True) for command in THROWAWAY_RUNS),
+    *(bash(f"throwaway delete runs after a cd: {command!r}", command, False, config=None, is_silent=True, git=MADE) for command in THROWAWAY_CD_RUNS),
+    bash("throwaway: a relative delete after a cd into a missing folder is refused", f"cd {OWN}/no-such-folder; rm a.txt", True, DELETE, config=None),
+    *(bash(f"throwaway near miss refused: {command!r}", command, True, DELETE, config=None) for command in THROWAWAY_REFUSED),
+    agent_bash("throwaway: a sub-agent deletes its own throwaway file", f"rm {OWN}/run/a", False, is_silent=True),
+    agent_bash("throwaway: a sub-agent's mixed delete is refused", f"rm {OWN}/run/a a.txt", True, DELETE),
+    bash("throwaway: a link out of the throwaway folder is followed", f"rm {OWN}/case-links/etc/hostname", True, DELETE, config=None, git=ETC_LINK),
+    bash("throwaway: a delete that runs writes no refusal line", f"rm {OWN}/run/a", False, config=None, not_wrote=("state/harness/project/refusals.jsonl", "rule")),
+    bash("throwaway: make clean runs", "make clean", False, config=None, is_silent=True),
 )
 
 
@@ -1310,769 +922,6 @@ SECRET_CASES = (
 )
 
 
-
-
-OWN_AGENT_TASK = {"id": "agent-case1", "type": "subagent", "status": "running"}
-
-
-def shell_task(task_id: str, status: str, /) -> dict:
-
-    return {"id": task_id, "type": "shell", "status": status}
-
-
-def stop_event(report: str, /, *, agent_type: str = "harness:worker", agent_id: str = "a1") -> dict:
-    return {"agent_type": agent_type, "agent_id": agent_id, "last_assistant_message": report, "session_id": SESSION}
-
-
-def transcript_event(report: str, /) -> dict:
-
-    return {**stop_event(report), "agent_transcript_path": "transcript.jsonl"}
-
-
-def assistant(*blocks: dict) -> dict:
-    return {"type": "assistant", "message": {"content": list(blocks)}}
-
-
-def edit(tool_id: str, path: str, /) -> dict:
-
-    return assistant({"type": "tool_use", "id": tool_id, "name": "Edit", "input": {"file_path": path}})
-
-
-def answer_report(answer: str, /) -> str:
-
-    return make_report(replace=("Answer", answer))
-
-
-def exit_report(*codes: int) -> str:
-
-    return answer_report("Changed one file. " + " ".join(f"Command {number} exit {code}." for number, code in enumerate(codes, 1)))
-
-
-
-
-
-
-
-
-def gate(name: str, event: dict, blocks: bool, text: str = "", /, **options: object) -> Case:
-    options.setdefault("config", {})
-
-    return Case(name, ("report_gate.py",), event, blocks, text, **options)
-
-
-
-
-def bash_call(tool_id: str, /) -> dict:
-    return assistant({"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": "true"}})
-
-
-
-
-CLEAN_REPORT = answer_report("Nothing changed.")
-def bash_output(tool_id: str, text: str, /) -> dict:
-
-    block = {"type": "tool_result", "tool_use_id": tool_id, "content": text}
-
-    return {"type": "user", "message": {"content": [block]}}
-
-
-def handback_event(report: str, /, *, agent_type: str = "harness:worker") -> dict:
-
-    return {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "SubagentHandback",
-        "tool_input": {"message": report},
-        "agent_type": agent_type,
-        "agent_id": "a1",
-        "session_id": SESSION,
-        "transcript_path": "project/s.jsonl",
-    }
-
-
-def handback(name: str, report: str, blocks: bool, text: str = "", /, *, lines: tuple[dict, ...] = (), **options: object) -> Case:
-
-    options.setdefault("config", {})
-    transcript = ("s/subagents/agent-a1.jsonl", "".join(f"{json.dumps(line)}\n" for line in lines))
-    options["files"] = (transcript, *options.get("files", ()))
-    event = handback_event(report, agent_type=str(options.pop("agent_type", "harness:worker")))
-    if "event_input" in options:
-        event["tool_input"] = options.pop("event_input")
-
-    return Case(name, ("report_gate.py", "handback"), event, blocks, text, **options)
-
-
-SEND_BACK_COUNT = "data/send-backs/a1.count"
-SAVED_REPORT = "state/harness/project/reports/*-worker-fix-the-gate.md"
-SAVED_META = ("s/subagents/agent-a1.meta.json", json.dumps({"description": "Fix the gate!"}))
-TAKE_NAMES = "mkdir -p ../state/harness/project/reports && for offset in '+0 minute' '+1 minute'; do printf earlier > \"../state/harness/project/reports/$(date -d \"$offset\" +%Y-%m-%d-%H%M)-worker-fix-the-gate.md\"; done"
-EXIT_REPORT = exit_report(0)
-FEEDBACK_ITEM = "skills/report/SKILL.md: add a rule to the report skill"
-BAD_REPORT = make_report(skip="Not proven", replace=("Feedback", f"- {FEEDBACK_ITEM}"))
-QUOTING_REPORT = answer_report("The run printed `exit 1`; the tool said it cannot find the file, so I can't say more. The tests passed. Changed src/a.py.")
-LONG_REPORT = answer_report("Changed one file. " + "detail " * 3000)
-OUT_OF_ORDER_REPORT = reorder_report("Not proven", "Departures", "Answer", "Verdict")
-GATE_CASES = (
-    gate("a broken transcript line is skipped", {**transcript_event(EXIT_REPORT), "agent_transcript_path": f"{ROOT}/project/broken.jsonl"}, False, files=(("broken.jsonl", "not json\n" + json.dumps(bash_call("t1")) + "\n"),)),
-    gate("a block that is no object is skipped", transcript_event(EXIT_REPORT), False, transcript=(assistant("text"), bash_call("t1"))),
-    gate(
-        "a message to another agent is no report",
-        transcript_event("done"),
-        True,
-        "missing: Answer",
-        transcript=(assistant({"type": "tool_use", "id": "s", "name": "SendMessage", "input": {"message": make_report()}}),),
-    ),
-    gate("a complete report is accepted", stop_event(make_report()), False),
-    gate("a report of 20000 characters with every heading passes", stop_event(LONG_REPORT), False, lacks="characters"),
-    gate("a report quoting an exit code and a cannot passes", stop_event(QUOTING_REPORT), False, lacks="could not be done"),
-    gate("a report quoting an exit code and a cannot passes against an empty transcript", transcript_event(QUOTING_REPORT), False, transcript=(assistant({"type": "text", "text": "x"}),)),
-    gate("a report missing a heading is sent back naming it", stop_event(make_report(skip="Verdict")), True, "- Verdict: missing: Verdict"),
-    gate("a report with headings out of order is sorted and accepted", stop_event(OUT_OF_ORDER_REPORT), False, lacks="out of order"),
-    gate("a report out of order and missing a section is sent back for the missing one only", stop_event(reorder_report("Not proven", "Answer")), True, "missing: Verdict", lacks="out of order"),
-    handback("a handback of 20000 characters with every heading runs", LONG_REPORT, False),
-    handback("a handback quoting an exit code and a cannot runs", QUOTING_REPORT, False),
-    handback("a handback missing a heading is refused naming it", make_report(skip="Not proven"), True, "- Not proven: missing: Not proven"),
-    handback("a handback with headings out of order is sorted and runs", OUT_OF_ORDER_REPORT, False),
-    handback("a handback out of order and missing a section is refused for the missing one only", reorder_report("Not proven", "Answer"), True, "missing: Verdict", lacks="out of order"),
-    gate("a stop with a pending job of its own agent is not sent back", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), False, files=AGENT_JOB, holds=(TASK_HOLD,)),
-    gate("a stop with a pending job of its own agent does not count a send-back", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), False, files=AGENT_JOB, holds=(TASK_HOLD,), not_wrote=("data/send-backs/agent-case1.count", "")),
-    gate("a stop of a workflow agent with a pending job is judged", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "transcript_path": "project/s.jsonl"}, True, "missing: Verdict", files=(*AGENT_JOB, *WORKFLOW_META), holds=(TASK_HOLD,)),
-    gate("a stop after its job exited is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=AGENT_JOB, holds=()),
-    gate("a stop with a pending job of another agent is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-other"), True, "missing: Verdict", files=AGENT_JOB, holds=(TASK_HOLD,)),
-    gate("a stop with a pending job of the main session is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=MAIN_JOB, holds=(TASK_HOLD,)),
-    gate("a stop with a broken jobs file is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=MALFORMED_JOB, holds=(TASK_HOLD,)),
-    gate("a stop with a jobs file that is a folder is judged", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=((JOBS_FILE + "/x", ""),), holds=(TASK_HOLD,)),
-    gate("a stop whose payload lists a running shell passes with no jobs file", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "background_tasks": [OWN_AGENT_TASK, shell_task("z", "running")]}, False),
-    gate("a stop whose payload lists only its own agent is judged", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "background_tasks": [OWN_AGENT_TASK]}, True, "missing: Verdict"),
-    gate("a stop whose payload lists an exited shell is judged", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "background_tasks": [shell_task("z", "completed")]}, True, "missing: Verdict"),
-    gate("a stop whose payload lists a shell recorded for another agent is judged", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "background_tasks": [shell_task("x", "running")]}, True, "missing: Verdict", files=((JOBS_FILE, f"x\t{TASK_OUTPUT}\tagent-other\t1\t1\n"),)),
-    gate("a stop whose payload lists a shell recorded for its own agent passes", {**stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), "background_tasks": [shell_task("x", "running")]}, False, files=((JOBS_FILE, f"x\t{TASK_OUTPUT}\tagent-case1\t1\t1\n"),)),
-    gate("a stop whose payload has no task list falls back to the jobs file", stop_event(make_report(skip="Verdict"), agent_id="agent-case1"), True, "missing: Verdict", files=AGENT_JOB, holds=()),
-    gate("a repeated heading goes back", stop_event(make_report() + "\n## Answer\nagain"), True, "duplicated: Answer"),
-    gate("a heading in a fence does not count", stop_event(make_report() + "\n```\n## Answer\n```"), False),
-    gate("an unprefixed project role is not judged", stop_event(make_report(skip="Not proven"), agent_type="worker"), False),
-    gate("a built-in helper is never sent back", stop_event("no headings", agent_type="Explore"), False),
-    gate("another plugin's agent is never sent back", stop_event("no headings", agent_type="other:worker"), False),
-    gate("web-fetch is never sent back", stop_event("The page says X.", agent_type="web-fetch"), False),
-    gate("a fork is never sent back", stop_event("Done.", agent_type="fork"), False),
-    gate("general-purpose is never sent back", stop_event("Done.", agent_type="general-purpose"), False),
-    gate("an unknown type is never sent back", stop_event("no headings", agent_type="custom"), False),
-    gate("a type that only holds the prefix is not judged", stop_event("no headings", agent_type="other-harness:worker"), False),
-    gate("a harness agent not in the list is judged", stop_event("no headings", agent_type="harness:planner"), True, "missing: Answer"),
-    gate(
-        "an unterminated fence does not hide later headings",
-        stop_event(make_report(replace=("Answer", "- output:\n```\nunterminated"))),
-        False,
-    ),
-    gate("no project file still gates a harness role", stop_event("no headings"), True, "missing: Answer", config=None),
-    gate("no project file leaves a repo's own agent alone", stop_event("no headings", agent_type="builder"), False, config=None),
-    gate("a project file leaves a repo's own agent alone", stop_event("no headings", agent_type="builder"), False),
-    gate(
-        "a send-back missing other sections than the last still blocks",
-        stop_event(BAD_REPORT),
-        True,
-        "missing: Not proven",
-        files=(("data/send-backs/a1.count", "Verdict"),),
-        wrote=("data/send-backs/a1.count", "Not proven"),
-    ),
-    gate(
-        "a report in a handback call is read from the transcript",
-        {**stop_event("Done, see the handback."), "agent_transcript_path": "transcript.jsonl"},
-        False,
-        transcript=(
-            {
-                "type": "assistant",
-                "message": {"content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": CLEAN_REPORT}}]},
-            },
-        ),
-    ),
-    gate(
-        "a handback wins over a last message with another heading",
-        transcript_event("## Note\nsee the handback"),
-        False,
-        transcript=(assistant({"type": "tool_use", "name": "SubagentHandback", "input": {"message": CLEAN_REPORT}}),),
-    ),
-    gate(
-        "a text block holding the report is read",
-        transcript_event("Done."),
-        False,
-        transcript=(assistant({"type": "text", "text": CLEAN_REPORT}),),
-    ),
-    gate(
-        "the last report in the transcript is the report",
-        transcript_event("Done."),
-        True,
-        "missing: Not proven",
-        transcript=(assistant({"type": "text", "text": CLEAN_REPORT}), assistant({"type": "text", "text": make_report(skip="Not proven")})),
-    ),
-    gate(
-        "a user line holding a filled form does not count",
-        transcript_event("done, no report at all"),
-        True,
-        "missing: Answer",
-        transcript=({"type": "user", "message": {"content": [{"type": "text", "text": "Example:\n" + CLEAN_REPORT}]}},),
-    ),
-    gate(
-        "a request replay holding a filled form does not count",
-        transcript_event("done, no report at all"),
-        True,
-        "missing: Answer",
-        transcript=({"type": "api-request-blob", "message": {"role": "assistant", "content": [{"type": "text", "text": CLEAN_REPORT}]}},),
-    ),
-    handback("a bad handback is refused and asks for the whole report", make_report(skip="Not proven"), True, "with the whole report"),
-    handback("a good handback runs", make_report(), False),
-    handback("a refused handback counts a send-back", make_report(skip="Not proven"), True, wrote=(SEND_BACK_COUNT, "Not proven")),
-    handback("a handback missing the same sections as the last send-back runs", make_report(skip="Not proven"), False, files=((SEND_BACK_COUNT, "Not proven"),)),
-    handback("a repo's own agent is not judged where the repo has no file", make_report(skip="Not proven"), False, config=None, agent_type="custom"),
-    handback("a built-in helper's handback is never refused", make_report(skip="Not proven"), False, agent_type="Explore"),
-    handback("a handback with no message is let go", "", False, event_input={}),
-    handback("a passing handback is saved with the path line in the message", make_report(), False, "Saved report: ", files=(SAVED_META,), wrote=(SAVED_REPORT, "## Verdict")),
-    handback("a saved handback carries the path line in updatedInput", make_report(), False, '"updatedInput": {"message": "## Answer', files=(SAVED_META,)),
-    handback("a saved handback also leaves a note for the main session", make_report(), False, files=(SAVED_META,), wrote=("data/saved/case-session.notes", "Saved report: ")),
-    handback("a sent-back handback is not saved", make_report(skip="Not proven"), True, lacks="Saved report", files=(SAVED_META,), not_wrote=(SAVED_REPORT, "##")),
-    handback("a handback accepted after a repeated send-back is saved", make_report(skip="Not proven"), False, "Saved report: ", files=((SEND_BACK_COUNT, "Not proven"), SAVED_META), wrote=(SAVED_REPORT, "## Verdict")),
-    handback("a taken report name gets a suffix", make_report(), False, "fix-the-gate-2.md", files=(SAVED_META,), git=(TAKE_NAMES,), wrote=("state/harness/project/reports/*-worker-fix-the-gate-2.md", "## Verdict")),
-    handback("a taken report name is not overwritten", make_report(), False, files=(SAVED_META,), git=(TAKE_NAMES,), wrote=(SAVED_REPORT, "earlier")),
-    handback("a handback with no description is named by the agent id", make_report(), False, "-worker-a1.md"),
-    handback("a second different handback gets its own followup file", answer_report("Second change."), False, "-followup.md", files=(SAVED_META,), before=((("report_gate.py", "handback"), handback_event(make_report())),), wrote=("state/harness/project/reports/*-worker-fix-the-gate-followup.md", "Second change.")),
-    handback("a second handback keeps the first report's file", answer_report("Second change."), False, files=(SAVED_META,), before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=(SAVED_REPORT, "Second change.")),
-    handback("an identical resend saves nothing new", make_report(), False, lacks="Saved report", files=(SAVED_META,), before=((("report_gate.py", "handback"), handback_event(make_report())),)),
-    handback("a write failure lets the handback run", make_report(), False, lacks="Saved report", files=(("state/harness/project/reports", "in the way"),)),
-    handback("a generic agent's handback is not saved", make_report(), False, lacks="Saved report", agent_type="Explore"),
-    gate(
-        "text with no report is sent back after the wait",
-        {**stop_event("I am done"), "agent_transcript_path": "transcript.jsonl"},
-        True,
-        "breaks the report",
-        transcript=(assistant({"type": "text", "text": "I am done"}),),
-    ),
-    gate(
-        "a good report by handback is accepted",
-        {**stop_event(""), "agent_transcript_path": "transcript.jsonl", "last_assistant_message": ""},
-        False,
-        transcript=(assistant({"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": CLEAN_REPORT}}),),
-    ),
-    gate(
-        "a heading that is no report does not hide the handback",
-        {**stop_event(""), "agent_transcript_path": "transcript.jsonl", "last_assistant_message": "## Notes\nwaiting"},
-        False,
-        transcript=(assistant({"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": CLEAN_REPORT}}),),
-    ),
-    gate(
-        "a bad report by handback is not sent back, since the agent has ended",
-        {**stop_event(""), "agent_transcript_path": "transcript.jsonl", "last_assistant_message": ""},
-        False,
-        "it has already ended",
-        transcript=(assistant({"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "## Answer\nno"}}),),
-    ),
-    gate(
-        "a bad report by text is still sent back",
-        {**stop_event("## Answer\nno"), "agent_transcript_path": "transcript.jsonl"},
-        True,
-        "breaks the report",
-        transcript=(assistant({"type": "text", "text": "## Answer\nno"}),),
-    ),
-    *(gate(f"a report missing {heading} goes back", stop_event(make_report(skip=heading)), True, f"missing: {heading}") for heading in REQUIRED_HEADINGS),
-    gate("a report with only the required sections is accepted", stop_event(make_report(headings=REQUIRED_HEADINGS)), False),
-    *(
-        gate(f"{heading} of none is accepted", stop_event(make_report(replace=(heading, "none"))), False)
-        for heading in OPTIONAL_HEADINGS
-    ),
-    gate("an unknown heading goes back", stop_event(make_report().replace("## Open", "## Work\n- x\n## Open")), True, "not a section of the form: Work"),
-    *(gate(f"departures of a bare {bare!r} go back", stop_event(make_report(replace=("Departures", bare))), True, "- Departures: bare: name each thing") for bare in BARE_DEPARTURES),
-    gate("departures of none that say what was compared are accepted", stop_event(make_report(replace=("Departures", "none: compared with the brief and AGENTS.md"))), False),
-    gate("departures with a list are accepted", stop_event(make_report(replace=("Departures", "- mistake: overwrote a.py once, fixed"))), False),
-    gate("the problems section of the old form goes back", stop_event(make_report().replace("## Open", "## Problems\n- x\n## Open")), True, "not a section of the form: Problems"),
-    gate("an old heading goes back", stop_event(make_report() + "\n## REPORT CARD\nx"), True, "not a section of the form: REPORT CARD"),
-    gate("a Verdict that is not last is sorted and accepted", stop_event(make_report(headings=REQUIRED_HEADINGS) + "\n## Open\n- x"), False, lacks="must be the last"),
-    gate("an unknown section after the Verdict still goes back", stop_event(make_report() + "\n## Work\nlater"), True, "Verdict must be the last section"),
-    gate("an optional section out of order is sorted and accepted", stop_event(reorder_report("Answer", "Not proven", "Open", "Departures", "Verdict")), False, lacks="out of order"),
-    *(
-        gate(f"{agent} owes the one form", stop_event(make_report(headings=REQUIRED_HEADINGS), agent_type=agent), False)
-        for agent in HARNESS_AGENTS
-    ),
-)
-
-
-GATE_SAVE_CASES = (
-    gate("a passing stop is saved", stop_event(make_report()), False, "Saved report: ", wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
-    gate("a bad stop that is not sent back again is saved", stop_event(make_report(skip="Not proven")), False, "Saved report: ", files=((SEND_BACK_COUNT, "Not proven"),), wrote=("state/harness/project/reports/*-worker-a1.md", "## Verdict")),
-    gate("a different well-formed stop after a handback is saved as a followup", stop_event(answer_report("Closing chatter.")), False, "Saved report: ", before=((("report_gate.py", "handback"), handback_event(make_report())),), wrote=("state/harness/project/reports/*-worker-a1-followup.md", "Closing chatter.")),
-    gate("a stop repeating an earlier report after an edited handback saves nothing more", stop_event(make_report()), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())), (("report_gate.py", "handback"), handback_event(answer_report("Second change.")))), not_wrote=("state/harness/project/reports/*-worker-a1-followup-2.md", "##")),
-    gate("a stop repeating the handback saves nothing", stop_event(make_report()), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
-    gate("a stop repeating the handback with the saved line and trailing blanks saves nothing", stop_event(make_report() + "\n\nSaved report: /x/y.md\n\n"), False, lacks="Saved report", before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
-    gate("a bad stop that repeats the last send-back adds no followup once a report is saved", stop_event(make_report(skip="Not proven")), False, lacks="Saved report: ", files=((SEND_BACK_COUNT, "Not proven"),), before=((("report_gate.py", "handback"), handback_event(make_report())),), not_wrote=("state/harness/project/reports/*-worker-a1-followup.md", "##")),
-    gate("a stop that is sent back is not saved", stop_event(make_report(skip="Not proven")), True, not_wrote=("state/harness/project/reports/*-worker-a1.md", "##")),
-    Case("the main session's next call is told where the stop's report is saved", ("progress.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {}}, False, config={}, context="Saved report: ", before=((("report_gate.py",), stop_event(make_report())),)),
-)
-
-STRAY = "\n## Note\nstray"
-BARE_REPORT = make_report(replace=("Answer", "FIRSTANSWER changed one file."), skip="Not proven")
-FIX_NOT_PROVEN = "## Not proven\n- the live run was not made, the owner can run it"
-VERDICT_ONLY = "## Verdict\ndone: the unit is complete"
-
-
-def resend(name: str, first: str, second: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-
-    kept = json.dumps({"raw": first, "merged": first})
-
-    return gate(name, stop_event(second), blocks, text, files=(("data/send-backs/a1.count", "Answer"), ("data/send-backs/a1.report", kept)), **options)
-
-
-def resend_same(name: str, first: str, second: str, blocks: bool, text: str = "", /, **options: object) -> Case:
-
-    return gate(name, stop_event(second), blocks, text, before=((("report_gate.py",), stop_event(first)),), **options)
-
-
-LATE_HANDBACK = "(sleep 1; printf '%s\\n' " + shlex.quote(json.dumps(assistant({"type": "tool_use", "name": "SubagentHandback", "input": {"message": FIX_NOT_PROVEN}}))) + " >> ../transcript.jsonl) >/dev/null 2>&1 &"
-
-
-RESEND_CASES = (
-    gate("a send-back names the wrong section", stop_event(BARE_REPORT), True, "missing: Not proven", lacks="Answer"),
-    gate("a send-back asks for the sections only", stop_event(BARE_REPORT), True, "Send again only these sections", lacks="Send the WHOLE"),
-    gate("a stray section is named as one to leave out", stop_event(make_report() + STRAY), True, "- Note: not a section of the form: Note (leave it out)"),
-    resend("a whole new report still works", BARE_REPORT, make_report(), False),
-    resend_same("a resend that misses the same sections as the send-back is accepted with a note", BARE_REPORT, VERDICT_ONLY, False, "after a send-back that missed the same sections"),
-    resend("a still wrong resend goes back again", BARE_REPORT, VERDICT_ONLY, True, "- Not proven: missing: Not proven", lacks="- Answer"),
-    resend("a resend of one section does not name the others", BARE_REPORT, VERDICT_ONLY, True, lacks="Verdict:"),
-    resend("a resend with a bad section next to a good one names the bad one only", BARE_REPORT, FIX_NOT_PROVEN + "\n## Bogus\nx", True, "- Bogus:", lacks="- Not proven"),
-    resend("a resend in the wrong order is put right", BARE_REPORT, VERDICT_ONLY + "\n" + FIX_NOT_PROVEN, False),
-    resend("a stray section is dropped by the merge", make_report() + STRAY, VERDICT_ONLY, False),
-    resend("a duplicate resend is named", BARE_REPORT, FIX_NOT_PROVEN + "\n" + FIX_NOT_PROVEN, True, "duplicated: Not proven"),
-    resend("an unchanged resend does not hide the old report", BARE_REPORT, BARE_REPORT, True, "missing: Not proven"),
-    resend("a plain text resend of a report with a stray section is accepted", make_report() + STRAY, "Done, left it out.", False),
-    resend("a plain text resend of a stray report still missing a section is sent back", BARE_REPORT + STRAY, "Done, left it out.", True, "missing: Not proven"),
-    resend("a resend without headings keeps the old report", BARE_REPORT, "Done, fixed it.", True, "missing: Not proven"),
-    gate("without a send-back a partial is judged whole", stop_event(FIX_NOT_PROVEN), True, "missing: Answer"),
-    gate("a send-back counted but nothing kept is judged on the message", stop_event(FIX_NOT_PROVEN), True, "missing: Answer", files=(("data/send-backs/a1.count", "1"),)),
-    gate(
-        "a kept report with no send-back counted is not merged",
-        stop_event(FIX_NOT_PROVEN),
-        True,
-        "missing: Answer",
-        files=(("data/send-backs/a1.report", json.dumps({"raw": "x", "merged": make_report()})),),
-    ),
-    gate("an empty send-back count is zero", stop_event(FIX_NOT_PROVEN), True, "missing: Answer", files=(("data/send-backs/a1.count", ""),), lacks="let the agent stop"),
-    gate("an empty kept report is ignored", stop_event(make_report()), False, files=(("data/send-backs/a1.count", "1"), ("data/send-backs/a1.report", "")), lacks="let the agent stop"),
-    gate(
-        "a kept report left with no send-back count is not merged",
-        stop_event(make_report()),
-        False,
-        files=(("data/send-backs/a1.report", json.dumps({"raw": "x", "merged": "# Report: worker, STALETITLE\n" + make_report()})),),
-    ),
-    gate("a kept report that cannot be read is ignored", stop_event(make_report()), False, files=(("data/send-backs/a1.count", "1"), ("data/send-backs/a1.report", "not json"))),
-    gate(
-        "the kept report is dropped once the agent stops",
-        stop_event(make_report()),
-        False,
-        files=(("data/send-backs/a1.count", "1"), ("data/send-backs/a1.report", json.dumps({"raw": "x", "merged": make_report()}))),
-        not_wrote=("data/send-backs/a1.report", "merged"),
-    ),
-)
-
-
-
-
-class Launch(NamedTuple):
-
-    call: dict
-    result: dict
-
-
-def launch(tool_id: str, /, *, is_background: bool = True, is_marked: bool = True) -> Launch:
-
-    tool_input: dict[str, object] = {"description": "audit"}
-    if is_marked:
-        tool_input["run_in_background"] = is_background
-    use = {"type": "tool_use", "id": tool_id, "name": "Agent", "input": tool_input}
-    reply = "Async agent launched successfully." if is_background else "The agent finished."
-    result = {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": reply}]}
-
-    return Launch(
-        {"type": "assistant", "message": {"role": "assistant", "content": [use]}},
-        {"type": "user", "message": {"role": "user", "content": [result]}},
-    )
-
-
-def notify(tool_id: str, status: str, /) -> dict:
-    body = f"<task-notification>\n<tool-use-id>{tool_id}</tool-use-id>\n<status>{status}</status>\n</task-notification>"
-
-    return {"type": "user", "message": {"role": "user", "content": body}}
-
-
-def interim_notify(tool_id: str, /) -> dict:
-    body = f'<task-notification>\n<tool-use-id>{tool_id}</tool-use-id>\n<status>completed</status>\n<summary>Agent "X" is waiting on its own background work</summary>\n<result>This agent has not reported yet.</result>\n</task-notification>'
-
-    return {"type": "user", "message": {"role": "user", "content": body}}
-
-
-def queued_notify(tool_id: str, /) -> dict:
-
-    body = notify(tool_id, "completed")["message"]["content"]
-
-    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": body}}
-
-
-def queue_notify(tool_id: str, /) -> dict:
-
-    return {"type": "queue-operation", "operation": "enqueue", "content": notify(tool_id, "completed")["message"]["content"]}
-
-
-def both_notify() -> dict:
-
-    running = notify("t1", "running")["message"]["content"]
-    finished = notify("b9", "completed")["message"]["content"]
-
-    return {"type": "user", "message": {"role": "user", "content": running + finished}}
-
-
-def turn(
-    name: str,
-    message: str,
-    blocks: bool,
-    text: str = "",
-    /,
-    *,
-    calls: list[str] | None = None,
-    transcript: tuple[dict, ...] = (),
-    files: tuple[tuple[str, str], ...] = (),
-    extra: dict | None = None,
-    **options: object,
-) -> Case:
-    event = {"session_id": SESSION, "last_assistant_message": message, "transcript_path": "transcript.jsonl", **(extra or {})}
-    counted = (f"data/turns/{SESSION}.calls", "".join(f"{call}\n" for call in calls or []))
-    options.setdefault("config", {})
-
-    return Case(name, ("turn.py", "stop"), event, blocks, text, files=(counted, *files), transcript=transcript, **options)
-
-
-BLOCKS_FILE = f"data/turns/{SESSION}.blocks"
-CALLS_FILE = f"data/turns/{SESSION}.calls"
-DEFERRED_FILE = f"data/turns/{SESSION}.deferred"
-CARRIED_FILE = f"data/turns/{SESSION}.carried"
-LONG_FILE = f"data/turns/{SESSION}.long"
-LONG_REPLY = "\n".join(f"line {number}" for number in range(31))
-BULLETED = "Here is what is open:\n\n- the parser fails on tabs\n- the gate is slow\n- the docs are old\n- the port is stale\n- the page is wide\n- the build is red\n- the cache is cold\n"
-SHORT_BULLETED = "\n".join(BULLETED.splitlines()[:-1])
-SAME_HOLD = 'the turn ran agents or changed files, so the reply ends with the status lines I decided: ...; Went wrong: ...; Waiting on you: ..., after its last heading, each "nothing" when empty (I decided = done unasked, Went wrong = a rule or ask not followed and each mistake, fixed or not)'
-TURN_CASES = (
-    turn("the status is read from the transcript when the event has none", "", False, calls=BUSY_CALLS, transcript=(assistant({"type": "text", "text": FULL_STATUS}),)),
-    turn("a plain question after a turn that left agents running needs no status", "Plain answer.", False, lacks="I decided", files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("a turn with its own calls still lists the agents carried from before", FULL_STATUS, False, "Missing: Old agent", calls=BUSY_CALLS, files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("a full status on a short turn clears the agents carried from before", FULL_STATUS, False, files=((CARRIED_FILE, "Agent\tOld agent\n"),), not_wrote=(CARRIED_FILE, "Old agent")),
-    turn("a full status on a short turn that names the carried agents clears them", f"{FULL_STATUS}\nAgents:\n- old agent: done, problems none", False, files=((CARRIED_FILE, "Agent\tOld agent\n"),), not_wrote=(CARRIED_FILE, "Old agent")),
-    turn("a plain answer on a short turn keeps the agents carried from before", "Plain answer.", False, files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(CARRIED_FILE, "Old agent")),
-    turn("a status short of a heading on a short turn keeps the agents carried from before", "I decided: nothing", False, files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(CARRIED_FILE, "Old agent")),
-    turn("a turn that waits on its own running job is not held for the status", PROGRESS, False, lacks="I decided", calls=["Edit"], files=MAIN_JOB, holds=(TASK_HOLD,), wrote=(DEFERRED_FILE, "1")),
-    turn("a turn whose payload lists a running shell is not held for the status", PROGRESS, False, lacks="I decided", calls=["Edit"], extra={"background_tasks": [shell_task("z", "running")]}),
-    turn("a turn whose payload lists only an exited shell is held for the status", PROGRESS, True, "I decided", calls=["Edit"], extra={"background_tasks": [shell_task("z", "completed")]}),
-    turn("a turn whose recorded job has exited is held for the status", PROGRESS, True, "I decided", calls=["Edit"], files=GONE_SHELL_JOB),
-    turn("a turn whose running shell belongs to an agent is held for the status", PROGRESS, True, "I decided", calls=["Edit"], extra={"background_tasks": [shell_task("x", "running")]}, files=((JOBS_FILE, f"x\t{TASK_OUTPUT}\tagent-other\t1\t1\n"),)),
-    turn("a bold status line counts", FULL_STATUS.replace("I decided:", "**I decided:**").replace("Waiting on you:", "**Waiting on you**:"), False, lacks="I decided", calls=["Edit"]),
-    turn("a status word inside a sentence is not the status line", FULL_STATUS.replace("I decided:", "Then I decided:"), True, "I decided", calls=["Edit"]),
-    turn("a long reply with no TL;DR is held once", LONG_REPLY, True, "no TL;DR", wrote=(LONG_FILE, "1")),
-    turn("a long reply that ends with a TL;DR passes", LONG_REPLY + "\n**TL;DR:** all of it", False, lacks="no TL;DR"),
-    turn("a TL;DR above the last heading does not count", "TL;DR: all of it\n## More\n" + LONG_REPLY, True, "no TL;DR"),
-    turn("a reply at the line limit needs no TL;DR", "\n".join(LONG_REPLY.splitlines()[:30]), False, lacks="no TL;DR"),
-    turn("a long reply held before passes with a note", LONG_REPLY, False, "no TL;DR at its end", files=((LONG_FILE, "1"),)),
-    turn("blank lines do not count toward the line limit", "\n\n".join(LONG_REPLY.splitlines()[:30]), True, "and no picture", lacks="no TL;DR"),
-    turn("tldr_lines 0 turns the TL;DR check off", LONG_REPLY, False, lacks="no TL;DR", config={"stop": {"tldr_lines": 0}}),
-    turn("progress notes and a held draft do not count toward the line limit", "\n".join(LONG_REPLY.splitlines()[15:]), False, lacks="TL;DR", transcript=(assistant({"type": "text", "text": "\n".join(LONG_REPLY.splitlines()[:30])}),)),
-    turn("status lines above the last heading are missing", "| a | 🟢 |\nI decided: nothing\nWent wrong: nothing\nWaiting on you: nothing\n## Details\nmore", True, "after its last heading", calls=["Edit"]),
-    turn("an Agents heading after the status lines does not count as the last heading", FULL_STATUS + "\n## Agents\n- old agent: done", False, lacks="after its last heading", calls=["Edit"]),
-    turn("a picture earlier in the turn counts", BULLETED, False, lacks="no picture", transcript=(assistant({"type": "text", "text": "| a | 🟩 |"}),)),
-    turn("a picture from before the owner's last prompt does not count", BULLETED, True, "and no picture", transcript=(assistant({"type": "text", "text": "| a | 🟩 |"}), {"type": "user", "message": {"content": "next question"}})),
-    turn("a turn deferred again keeps the agents carried from before", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1"), files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(CARRIED_FILE, "Old agent")),
-    turn("a transcript line that is no object is skipped", "", False, transcript=(12, assistant({"type": "text", "text": "Done."}))),
-    turn("a last line that is a tool call does not crash", "", False, transcript=(assistant({"type": "text", "text": "Done."}), assistant({"type": "tool_use", "id": "t", "name": "Bash", "input": {}}))),
-    Case("no mode does nothing", ("turn.py",), {"session_id": SESSION}, False, config={}),
-    turn("an agent's finish in a queued command is seen", "Done.", True, "ends with the status lines", calls=BUSY_CALLS, transcript=(*launch("t1"), queued_notify("t1"))),
-    turn("an agent's finish in a queue operation is seen", "Done.", True, "ends with the status lines", calls=BUSY_CALLS, transcript=(*launch("t1"), queue_notify("t1"))),
-    turn("a turn that ran a named agent gets a note to list it under Agents", FULL_STATUS, False, "Missing: Audit the parser", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
-    turn("a status with headings and no picture after agents ran is sent back", STATUS_LINES, True, "one picture", calls=BUSY_CALLS, wrote=(f"data/turns/{SESSION}.picture", "1")),
-    turn("a status with a coloured table after agents ran passes", FULL_STATUS, False, lacks="picture", calls=BUSY_CALLS),
-    turn("a status with block bars after agents ran passes", "██░░ 50%\n" + STATUS_LINES, False, lacks="picture", calls=BUSY_CALLS),
-    turn("a status with a square table after agents ran passes", "| | part |\n|---|---|\n| 🟩 | all |\n\n" + STATUS_LINES, False, lacks="picture", calls=BUSY_CALLS),
-    turn("a status with a fenced metro line after agents ran passes", "```\n●━━━━━◆╌╌╌╌╌○\nspec  port  ship\n```\n" + STATUS_LINES, False, lacks="picture", calls=BUSY_CALLS),
-    turn("a status with one 🟢 in a prose sentence and no table is held", "The build is 🟢 now.\n" + STATUS_LINES, True, "one picture", calls=BUSY_CALLS, wrote=(f"data/turns/{SESSION}.picture", "1")),
-    turn("a status with a box drawing in a fence after agents ran passes", "```\n┌─┐\n└─┘\n```\n" + STATUS_LINES, False, lacks="picture", calls=BUSY_CALLS),
-    turn("a widget call in the turn counts as the picture", STATUS_LINES, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__x__show_widget"]),
-    Case("the dispatcher hands a widget call to the turn hook", ("hooks.json", "PostToolUse"), {"session_id": SESSION, "hook_event_name": "PostToolUse", "tool_name": "mcp__visualize__show_widget", "tool_input": {"title": "x"}}, False, config={}, wrote=(CALLS_FILE, "mcp__visualize__show_widget")),
-    turn("a status with no word on what went wrong is held", FULL_STATUS.replace("Went wrong: nothing\n", ""), True, "Went wrong: ...", calls=["Edit"]),
-    turn("a chart call in the turn counts as the picture", STATUS_LINES, False, lacks="picture", calls=[*BUSY_CALLS, "mcp__easel__chart"]),
-    turn("the second stop with no picture passes with a note", STATUS_LINES, False, "has no picture", calls=BUSY_CALLS, files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
-    turn("a status with headings and no agent call is held for a picture", BULLETED + STATUS_LINES, True, "and no picture, so it holds one", calls=["Edit", "Edit", "Edit"], wrote=(f"data/turns/{SESSION}.picture", "1")),
-    turn("a bulleted answer with no picture and no agent call is held once", BULLETED, True, "and no picture, so it holds one", wrote=(f"data/turns/{SESSION}.picture", "1")),
-    turn("the second stop of a bulleted answer passes with the note", BULLETED, False, "the reply has no picture", files=((f"data/turns/{SESSION}.picture", "1"),), lacks="decision"),
-    turn("a report-like answer of seven lines is not held for a picture", SHORT_BULLETED, False, lacks="picture"),
-    turn("a metro line in backticks counts as the picture", "`build ●──── solve ●──── hard check ◐ (we are here) ──── finish ○`\n\n" + BULLETED, False, lacks="picture"),
-    turn("a chain with arrows in a fence counts as the picture", "```\nbuild → check → old one removed\n```\n" + BULLETED, False, lacks="picture"),
-    turn("code in backticks with a dash is no picture", "Run `make check --all` now.\n" + BULLETED, True, "and no picture"),
-    turn("one hold names a missing status, picture and TL;DR together", LONG_REPLY + "\n- one", True, "no TL;DR", calls=["Edit"], wrote=(BLOCKS_FILE, "ends with the status lines")),
-    turn("one hold on a long status-less reply asks for the picture too", LONG_REPLY + "\n- one", True, "and no picture", calls=["Edit"]),
-    turn("a one-paragraph answer passes", "The hook reads the last message and nothing else, so it is cheap.", False, lacks="visual"),
-    turn("a bulleted answer opening with a coloured table passes", "| | part |\n|---|---|\n| 🟩 | all |\n\n" + BULLETED, False, lacks="visual"),
-    turn("an empty final message is not held for a picture", "", False, lacks="visual"),
-    turn("a deferred status with bullets is not held for a picture", PROGRESS + "\n- one\n- two", False, lacks="visual", calls=BUSY_CALLS, transcript=launch("t1")),
-    turn("a deferred status is not judged for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1")),
-    turn("a wake turn with carried agent calls and a status with no picture is held", STATUS_LINES, True, "one picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),), wrote=(f"data/turns/{SESSION}.picture", "1")),
-    turn("a wake turn with carried agent calls and a coloured status passes", FULL_STATUS, False, lacks="picture", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("the picture hold names the forms, not the whole skill", STATUS_LINES, True, "all forms: harness:visuals", lacks="Which Markdown form", calls=["Read"], files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("a deferred turn with carried agent calls is not held for a picture", PROGRESS, False, lacks="picture", calls=BUSY_CALLS, transcript=launch("t1"), files=((CARRIED_FILE, "Agent\tOld agent\n"),)),
-    turn("a soft check alone gives a note and no hold", FULL_STATUS, False, "Note, the turn is not held", calls=["Agent\tAudit the parser", "Edit", "Edit"], lacks="decision"),
-    turn("a soft check alone ends the turn as passed", FULL_STATUS, False, calls=["Agent\tAudit the parser", "Edit", "Edit"], files=((BLOCKS_FILE, "an older check"),), not_wrote=(CALLS_FILE, "Agent")),
-    turn("a soft check beside a hard one holds the turn for the hard one", "Done.", True, "note, does not hold the turn", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
-    turn("an Agents section naming each agent passes", f"{FULL_STATUS}\nAgents:\n- audit the parser: done, problems none", False, calls=["Agent\tAudit the parser", "Edit", "Edit"]),
-    turn("an agent named outside the Agents section gets a note", f"{FULL_STATUS}\nAgents:\n- other\n\nNotes: audit the parser", False, "Missing", calls=["Agent\tAudit the parser", "Edit", "Edit"]),
-    Case("add keeps an agent's description", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Agent", "tool_input": {"description": "audit  the\nparser"}}, False, config={}, wrote=(CALLS_FILE, "Agent\taudit the parser")),
-    Case("add keeps another tool's name alone", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Edit", "tool_input": {"description": "x"}}, False, config={}, wrote=(CALLS_FILE, "Edit"), not_wrote=(CALLS_FILE, "\t")),
-    turn(
-        "a Bash result that quotes the launch text is no running agent",
-        "Done.",
-        True,
-        "ends with the status lines",
-        calls=BUSY_CALLS,
-        transcript=(
-            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "rg launched t.jsonl"}}]}},
-            bash_output("b1", "Async agent launched successfully."),
-        ),
-    ),
-    turn(
-        "check_agents reads agent lines only, not an edit's path",
-        f"{FULL_STATUS}\nAgents:\n- audit: done",
-        False,
-        calls=("Agent\taudit", "Edit\tsrc/a.py", "Edit\tsrc/b.py", "Edit\tsrc/c.py"),
-    ),
-    Case("add keeps an edit's path", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Edit", "tool_input": {"file_path": "src/a.py"}}, False, config={}, wrote=(CALLS_FILE, "Edit\tsrc/a.py")),
-    Case("add keeps a notebook edit's path", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "NotebookEdit", "tool_input": {"notebook_path": "n.ipynb"}}, False, config={}, wrote=(CALLS_FILE, "NotebookEdit\tn.ipynb")),
-    turn("a progress note with a background agent running is allowed", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1")),
-    turn(
-        "a background agent marked only by its result counts as running",
-        PROGRESS,
-        False,
-        calls=BUSY_CALLS,
-        transcript=launch("t1", is_marked=False),
-    ),
-    turn(
-        "one of two background agents still running is allowed",
-        PROGRESS,
-        False,
-        calls=BUSY_CALLS,
-        transcript=(*launch("t1"), *launch("t2"), notify("t1", "completed")),
-    ),
-    turn(
-        "all agents completed and no status is refused",
-        PROGRESS,
-        True,
-        "I decided",
-        calls=BUSY_CALLS,
-        transcript=(*launch("t1"), *launch("t2"), notify("t1", "completed"), notify("t2", "completed")),
-    ),
-    turn("an interim notice marked completed leaves the agent running", PROGRESS, False, calls=BUSY_CALLS, transcript=(*launch("t1"), interim_notify("t1"))),
-    turn("an interim notice then the final one finishes the agent", PROGRESS, True, "I decided", calls=BUSY_CALLS, transcript=(*launch("t1"), interim_notify("t1"), notify("t1", "completed"))),
-    turn("a failed agent is finished", PROGRESS, True, "I decided", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "failed"))),
-    turn("a killed agent is finished", PROGRESS, True, "I decided", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "killed"))),
-    turn("a foreground agent never runs on", PROGRESS, True, "I decided", calls=BUSY_CALLS, transcript=launch("t1", is_background=False)),
-    turn("no agent and no status is refused", PROGRESS, True, "Waiting on you", calls=BUSY_CALLS),
-    turn("the full status with no agent is allowed", FULL_STATUS, False, calls=BUSY_CALLS),
-    turn("calls that change nothing need no status", PROGRESS, False, calls=["Read", "Grep", "Bash"]),
-    turn("the Stop hook ignores a heading in a fence", f"```\n{FULL_STATUS}\n```", True, "I decided", calls=BUSY_CALLS),
-    turn("no project file still asks for the closing status", PROGRESS, True, "status lines", calls=BUSY_CALLS, config=None),
-    turn("an empty blocks file counts as zero", PROGRESS, True, "I decided", calls=BUSY_CALLS, files=((BLOCKS_FILE, ""),), lacks="let the call run", wrote=(BLOCKS_FILE, "ends with the status lines")),
-    turn("a reply with another form check open after a hold is let through", PROGRESS, False, "I decided", calls=BUSY_CALLS, files=((BLOCKS_FILE, "an older check"),), lacks="decision"),
-    turn("a reply that leaves the same checks open as the last hold is let through", PROGRESS, False, "checks still open", calls=BUSY_CALLS, files=((BLOCKS_FILE, SAME_HOLD),)),
-    turn("a project's status lines replace the default", "| part | state |\n|---|---|\n| all | 🟢 |\nResult: all of it", False, calls=BUSY_CALLS, config={"stop": {"lines": ["Result"]}}),
-    turn("a project's missing status line is named", PROGRESS, True, "Result", calls=BUSY_CALLS, config={"stop": {"lines": ["Result"]}}),
-    turn("a stopped agent is finished", PROGRESS, True, "I decided", calls=BUSY_CALLS, transcript=(*launch("t1"), notify("t1", "stopped"))),
-    turn("a pass resets the blocks", PROGRESS, False, files=((BLOCKS_FILE, "an older check"),), not_wrote=(BLOCKS_FILE, "an older check")),
-    turn("a background Agent with no result yet is running", PROGRESS, False, calls=BUSY_CALLS, transcript=(launch("t1")[0],)),
-    turn(
-        "a background Bash is no running agent",
-        PROGRESS,
-        True,
-        calls=BUSY_CALLS,
-        transcript=(assistant({"type": "tool_use", "id": "b1", "name": "Bash", "input": {"run_in_background": True}}),),
-    ),
-    turn(
-        "a user line is no closing message",
-        "",
-        True,
-        calls=BUSY_CALLS,
-        transcript=(assistant({"type": "text", "text": PROGRESS}), {"type": "user", "message": {"content": [{"type": "text", "text": FULL_STATUS}]}}),
-    ),
-    Case("add records no line for a read-only command", ("turn.py", "add"), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {"command": "rg -n x src | head"}}, False, config={}, not_wrote=(CALLS_FILE, "Bash")),
-    turn("a turn that only read through Bash is held for no status", "done", False, calls=[], config={}),
-    turn("a progress note keeps the count", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1"), wrote=(CALLS_FILE, "Agent"), config={}),
-    turn("a progress note marks the status as due", PROGRESS, False, calls=BUSY_CALLS, transcript=launch("t1"), wrote=(DEFERRED_FILE, "1")),
-    turn("the status empties the count", FULL_STATUS, False, calls=BUSY_CALLS, not_wrote=(CALLS_FILE, "Agent")),
-    turn(
-        "the status clears the due mark",
-        FULL_STATUS,
-        False,
-        calls=BUSY_CALLS,
-        files=((DEFERRED_FILE, "1"),),
-        not_wrote=(DEFERRED_FILE, "1"),
-    ),
-    turn(
-        "a running status of the agent is no finish, whatever else finished",
-        PROGRESS,
-        False,
-        calls=BUSY_CALLS,
-        transcript=(*launch("t1"), notify("t1", "running"), notify("b9", "completed")),
-    ),
-    turn(
-        "a notification in one message pairs each id with its own status",
-        PROGRESS,
-        False,
-        calls=BUSY_CALLS,
-        transcript=(*launch("t1"), both_notify()),
-    ),
-    turn("the hold says the form of a reply holds a turn once", PROGRESS, True, "the form of a reply holds a turn once", calls=BUSY_CALLS),
-    turn("the fall-through note says the turn was let through after one hold", PROGRESS, False, "let through after one hold", calls=BUSY_CALLS, files=((BLOCKS_FILE, SAME_HOLD),)),
-    Case("a wake that delivers the last agent's result gets the picture and headings guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="write the closing status now", context_lacks="zzz-none"),
-    Case("a wake that names the headings in its guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context="I decided: ...; Went wrong: ...; Waiting on you: ..."),
-    Case("a wake with another agent still running gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("b9", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
-    Case("an owner prompt gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": "what is the status?", "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), files=((DEFERRED_FILE, "1"),), context_lacks="closing status"),
-    Case("a wake with no status due gets no guidance", ("turn.py", "reset"), {"session_id": SESSION, "prompt": notify("t1", "completed")["message"]["content"], "transcript_path": "transcript.jsonl"}, False, config={}, transcript=launch("t1"), context_lacks="closing status"),
-    turn("a fence that never closes does not hide the status", FULL_STATUS + "\n```\nopen", False, calls=BUSY_CALLS),
-    turn("the project variable counts past a cd", PROGRESS, True, "I decided", calls=BUSY_CALLS, cwd="elsewhere", project_dir="project"),
-    Case(
-        "add counts a call of the session",
-        ("turn.py", "add"),
-        {"session_id": SESSION, "tool_name": "Edit"},
-        False,
-        config={},
-        files=((f"data/turns/{SESSION}.calls", "Agent\n"),),
-        wrote=(f"data/turns/{SESSION}.calls", "Agent\nEdit\n"),
-    ),
-    Case(
-        "add ignores a call of a sub-agent",
-        ("turn.py", "add"),
-        {"session_id": SESSION, "tool_name": "Edit", "agent_id": "a1"},
-        False,
-        config={},
-        files=((f"data/turns/{SESSION}.calls", "Agent\n"),),
-        not_wrote=(f"data/turns/{SESSION}.calls", "Edit"),
-    ),
-    Case(
-        "reset keeps the count when a status is due",
-        ("turn.py", "reset"),
-        {"session_id": SESSION, "prompt": "<task-notification>"},
-        False,
-        config={},
-        files=((CALLS_FILE, "Agent\nEdit\n"), (DEFERRED_FILE, "1")),
-        wrote=(CALLS_FILE, "Agent\nEdit\n"),
-    ),
-    Case(
-        "reset on an owner prompt drops the counted calls of a turn that left agents running",
-        ("turn.py", "reset"),
-        {"session_id": SESSION, "prompt": "what is the status?"},
-        False,
-        config={},
-        files=((CALLS_FILE, "Agent\tOld agent\nEdit\nEdit\n"), (DEFERRED_FILE, "1")),
-        not_wrote=(CALLS_FILE, "Edit"),
-    ),
-    Case(
-        "reset on an owner prompt carries the agents still running",
-        ("turn.py", "reset"),
-        {"session_id": SESSION, "prompt": "what is the status?"},
-        False,
-        config={},
-        files=((CALLS_FILE, "Agent\tOld agent\nEdit\nEdit\n"), (DEFERRED_FILE, "1")),
-        wrote=(CARRIED_FILE, "Agent\tOld agent"),
-    ),
-    Case(
-        "reset on an owner prompt carries no edit",
-        ("turn.py", "reset"),
-        {"session_id": SESSION, "prompt": "what is the status?"},
-        False,
-        config={},
-        files=((CALLS_FILE, "Agent\tOld agent\nEdit\nEdit\n"), (DEFERRED_FILE, "1")),
-        not_wrote=(CARRIED_FILE, "Edit"),
-    ),
-    Case(
-        "reset still clears the last hold when a status is due",
-        ("turn.py", "reset"),
-        {"session_id": SESSION},
-        False,
-        config={},
-        files=((DEFERRED_FILE, "1"), (BLOCKS_FILE, "an older check")),
-        not_wrote=(BLOCKS_FILE, "an older check"),
-    ),
-    Case(
-        "add counts with no project file",
-        ("turn.py", "add"),
-        {"session_id": SESSION, "tool_name": "Edit"},
-        False,
-        wrote=(f"data/turns/{SESSION}.calls", "Edit"),
-    ),
-)
-
-OLD, NEW = "2020-01-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z"
-
-
-def budget(name: str, brief_text: str, blocks: bool, text: str = "", /, *, turns: int = 100, role: str = "harness:worker", **options: object) -> Case:
-
-    first = {"type": "user", "timestamp": OLD, "message": {"role": "user", "content": brief_text}}
-    lines = [json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": f"m{index}", "content": [{"type": "tool_use", "id": f"t{index}", "name": "Bash", "input": {}}]}}) for index in range(turns)]
-    options.setdefault("config", {})
-    transcript = ("s/subagents/agent-a1.jsonl", json.dumps(first) + "\n" + "\n".join(lines) + "\n")
-    files = options.get("files")
-    options["files"] = (transcript,) if files is None else (transcript, *files) if files else ()
-    event = {"tool_name": "Bash", "agent_id": "a1", "agent_type": role, "transcript_path": "project/s.jsonl", "tool_use_id": f"t{turns - 1}"}
-
-    return Case(name, ("progress.py",), {**event, **options.pop("event", {})}, blocks, text, **options)
-
-
-def turn_line(index: int, message_id: str = "", /) -> str:
-
-    return json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": message_id or f"m{index}", "content": [{"type": "tool_use", "id": f"t{index}", "name": "Bash", "input": {}}]}}) + "\n"
-
-
-BUDGET_HEAD = json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "Goal: x"}}) + "\n"
-BUDGET_STATE = "data/agent-turns/a1.turns"
-
-
-def saved_count(name: str, lines: str, saved: dict, blocks: bool, text: str = "", /, **options: object) -> Case:
-
-    event = {"tool_use_id": None, **options.pop("event", {})}
-    state = (BUDGET_STATE, json.dumps(saved))
-
-    return budget(name, "Goal: x", blocks, text, files=(("s/subagents/agent-a1.jsonl", BUDGET_HEAD + lines), state), event=event, **options)
-
-
-BUDGET_CASES = (
-    saved_count("a saved count from past the end of the file starts over", turn_line(1) + turn_line(2), {"offset": 10**9, "count": 80, "last_id": None}, False),
-    saved_count("a saved count that cannot be read starts over", turn_line(1), {"offset": "x", "count": 80, "last_id": None}, False),
-    saved_count("a message split across calls is one turn", turn_line(5, "m5"), {"offset": len(BUDGET_HEAD), "count": 70, "last_id": "m5"}, False),
-    saved_count("a line with three calls is one turn", json.dumps({"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": call, "name": "Read"} for call in ("a", "b", "c")]}}) + "\n", {"offset": len(BUDGET_HEAD), "count": 69, "last_id": None}, False),
-    budget("an agent whose file cannot be found passes", "Goal: x", False, files=(), event={"transcript_path": "", "tool_use_id": None}),
-    budget("a spent budget lets TaskStop through", "Budget: 30", False, turns=31, event={"tool_name": "TaskStop"}),
-    budget("a spent budget lets KillShell through", "Budget: 30", False, turns=31, event={"tool_name": "KillShell"}),
-    budget("no note one turn before", "Budget: 30", False, lacks="additionalContext", turns=23),
-    budget("no note one turn after", "Budget: 30", False, lacks="additionalContext", turns=25),
-    budget("a worker at its default budget passes", "Goal: x", False, turns=70),
-    budget("calls of one message are one turn", "Budget: 1", False, files=(("s/subagents/agent-a1.jsonl", json.dumps({"timestamp": OLD, "message": {"content": "Budget: 1"}}) + "\n" + "".join(json.dumps({"type": "assistant", "message": {"id": "m1", "content": [{"type": "tool_use", "id": call, "name": "Read"}]}}) + "\n" for call in ("a", "b", "c"))),), event={"tool_use_id": "c"}),
-    budget("an event with no call id counts what is written", "Goal: x", False, turns=70, event={"tool_use_id": None}),
-    budget("the brief's Budget line replaces the default", "Goal: x\nBudget: 99999999", False),
-    budget("Budget: N turns counts", "Goal: x\nBudget: 99999999 turns", False),
-    budget("the budget ends its own sentence", "Goal: x\nBudget: 99999999 turns. Throwaway folder: `__scratch__/a/`.", False),
-    budget("the budget sits inside a line", "Runs: smallest first. Budget: 99999999 turns. Folder: a", False),
-    budget("a handback past the budget passes", "Goal: x", False, event={"tool_name": "SubagentHandback"}),
-    budget("a scout at 35 turns passes", "Goal: x", False, role="scout", turns=35),
-    budget("the project's budget replaces the defaults", "Goal: x", False, config={"budget": {"worker": 99999999}}),
-    budget("a role with no budget entry passes", "Goal: x", False, config={"budget": {"scout": 1}}),
-    budget("another agent type inside the default passes", "Goal: x", False, role="Explore", turns=40),
-    budget("the main session passes", "Goal: x", False, event={"agent_id": None, "agent_transcript_path": "project/s/subagents/agent-a1.jsonl"}),
-    budget("a missing transcript passes the budget", "Goal: x", False, files=()),
-    budget("an empty transcript has the role's default", "Goal: x", False, files=(("s/subagents/agent-a1.jsonl", ""),)),
-    budget("a broken transcript has the role's default", "Goal: x", False, files=(("s/subagents/agent-a1.jsonl", "{not json\n"),)),
-)
-
-
-
-
-
-
 class File(NamedTuple):
 
     name: str
@@ -2089,17 +938,23 @@ def replay_transcript(name: str, commands: tuple[tuple[str, str], ...], /) -> Fi
     return File(f"../.claude/projects/p/{name}.jsonl", "".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines))
 
 
-REPLAY_WORK = ("../work/x.txt", "x\n")
+REFUSED_LINE = (("rm x", "/"),)
 TOOL_CASES = (
-    Case("the replay counts a refused command", ("replay.py",), {}, False, "refused: 1 distinct", files=(("../.claude/projects/p/s.jsonl", json.dumps({"type": "assistant", "cwd": "/", "message": {"content": [{"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": "rm x"}}]}}, separators=(",", ":")) + "\n"),)),
-    Case("the replay does not refuse a soft rule", ("replay.py",), {}, False, "refused: 0 distinct", files=(replay_transcript("s", (("pytest -q | tail -3", "/"),)),)),
-    Case("the replay lists a soft rule apart", ("replay.py",), {}, False, "run with a note: 1 distinct", files=(replay_transcript("s", (("pytest -q | tail -3", "/"),)),)),
-    Case("a command in two sessions is listed once", ("replay.py",), {}, False, "== refused delete: 1", files=(replay_transcript("s", (("rm x", "/"),)), replay_transcript("t", (("rm x", "/"),)))),
-    Case("a glob is matched in the folder of its transcript line", ("replay.py",), {}, False, "refused: 0 distinct", files=(replay_transcript("s", (("ls x.*", "@ROOT@/work"),)), REPLAY_WORK)),
-    Case("a glob with no match there is refused", ("replay.py",), {}, False, "== refused glob: 1", files=(replay_transcript("s", (("ls y.*", "@ROOT@/work"),)), REPLAY_WORK)),
+    Case("the replay counts a refused command", ("replay.py",), {}, False, "refused: 1 distinct", files=(replay_transcript("s", REFUSED_LINE),)),
+    Case("the replay does not refuse a soft rule", ("replay.py",), {}, False, "refused: 0 distinct", files=(replay_transcript("s", (("uvx ruff check", "/"),)),)),
+    Case("the replay lists a soft rule apart", ("replay.py",), {}, False, "run with a note: 1 distinct", files=(replay_transcript("s", (("uvx ruff check", "/"),)),)),
+    Case("a command in two sessions is listed once", ("replay.py",), {}, False, "== refused delete: 1", files=(replay_transcript("s", REFUSED_LINE), replay_transcript("t", REFUSED_LINE))),
+    Case("the replay does not refuse a throwaway delete", ("replay.py",), {}, False, "refused: 0 distinct", files=(replay_transcript("s", (("rm /tmp/harness/p/run/a", "/"),)),)),
 )
 
 
+START_SCRATCH = "/tmp/harness/project"
+PLUGIN = Path(__file__).resolve().parent.parent
+
+
+def start_text(name: str, /) -> str:
+
+    return (PLUGIN / "start" / name).read_text().strip().replace("{scratch}", START_SCRATCH)
 
 
 def context(name: str, event: dict, text: str = "", /, **options: object) -> Case:
@@ -2108,209 +963,22 @@ def context(name: str, event: dict, text: str = "", /, **options: object) -> Cas
     return Case(name, ("context.py",), event, False, text, **options)
 
 
-FORM_FRAGMENT = "then only if they have something to say Open and Feedback, then Verdict"
-INSTALLED_FILE = "/".join(("state", "..", "home", ".claude", "plugins", "installed_plugins.json"))
-STALE_MARKER = f"data/turns/{SESSION}.stale"
-CACHED_ROOT = "cache/harness/harness/v1"
-
-
-def installed(version: str, /) -> tuple[str, str]:
-
-    return INSTALLED_FILE, json.dumps({"version": 2, "plugins": {"harness@harness": [{"scope": "user", "version": version}]}})
-
-
-def stale(name: str, text: str = "", /, *, plugin_root: str = CACHED_ROOT, **options: object) -> Case:
-
-    return context(name, {"hook_event_name": "UserPromptSubmit", "session_id": SESSION}, text, plugin_root=plugin_root, home="home", **options)
-
-
-PROMPT_CUE = "it holds one visual"
-CUE_CASES = (
-    context("a main-session prompt gets the per-turn visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, PROMPT_CUE),
-    context("the prompt cue names the TL;DR limit", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, "over 30 non-blank lines"),
-    context("the prompt cue names the project's own TL;DR limit", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, "over 12 non-blank lines", config={"stop": {"tldr_lines": 12}}),
-    context("the prompt cue names the status lines", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, "I decided: ...; Went wrong: ...; Waiting on you: ..."),
-    context("the prompt cue names the project's own status lines", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, "the lines Result: ...", lacks="I decided", config={"stop": {"lines": ["Result"]}}),
-    context("no TL;DR cue when the check is off", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "what is open?"}, lacks="TL;DR", config={"stop": {"tldr_lines": 0}}),
-    context("a sub-agent prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "agent_id": "a1", "prompt": "what is open?"}, lacks=PROMPT_CUE),
-    context("a slash command gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "/compact"}, lacks=PROMPT_CUE),
-    context("a bash-input prompt gets no visual cue", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "prompt": "<bash-input>ls</bash-input>"}, lacks=PROMPT_CUE),
-)
-STALE_CASES = (
-    stale("a session on an older plugin version is told to reload", "updated to version v2", files=(installed("v2"),)),
-    stale("the stale note names the reload command", "/reload-plugins", files=(installed("v2"),)),
-    stale("the stale note names the version the session runs", "from version v1", files=(installed("v2"),)),
-    stale("a session on the installed version hears nothing", lacks="updated", files=(installed("v1"),)),
-    stale("a checkout under plugin-dir hears nothing", lacks="updated", plugin_root="checkout", files=(installed("v2"),)),
-    stale("the warning is written once per version", wrote=(STALE_MARKER, "v2"), files=(installed("v2"),)),
-    stale("a version already warned about is not repeated", lacks="updated", files=(installed("v2"), (STALE_MARKER, "v2"))),
-    stale("a newer version after the warning warns again", "updated to version v3", files=(installed("v3"), (STALE_MARKER, "v2"))),
-    stale("a missing installed list hears nothing", lacks="updated"),
-    stale("a broken installed list hears nothing", lacks="updated", files=((INSTALLED_FILE, "{not json"),)),
-    stale("an installed list whose plugins is a list hears nothing", lacks="updated", files=((INSTALLED_FILE, json.dumps({"plugins": []})),)),
-    stale("an installed list without the plugin hears nothing", lacks="updated", files=((INSTALLED_FILE, json.dumps({"plugins": {}})),)),
-)
-
+SESSION_START = {"hook_event_name": "SessionStart", "session_id": SESSION}
+AGENT_START = {"hook_event_name": "SubagentStart", "session_id": SESSION, "agent_id": "agent-case1", "agent_type": "harness:worker"}
 CONTEXT_CASES = (
-    context("a worker start carries the editing habits", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "## Edit, then one batch"),
-    context("a scout start leaves out the editing habits", {"hook_event_name": "SubagentStart", "agent_type": "harness:scout"}, "## Read", lacks="## Edit, then one batch"),
-    context("a sage start leaves out the clean and git habits", {"hook_event_name": "SubagentStart", "agent_type": "harness:sage"}, "## When a call is refused", lacks="## Clean"),
-    context("a reviewer start leaves out the clean and git habits", {"hook_event_name": "SubagentStart", "agent_type": "harness:reviewer"}, "## When a call is refused", lacks="## Clean"),
-    context("a helper start keeps the editing habits and leaves out the git one", {"hook_event_name": "SubagentStart", "agent_type": "Explore"}, "## Clean", lacks="## Git"),
-    context("a worker start leaves out the git habit", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "## Clean", lacks="## Git"),
-    context("a session start carries the visual reminder", {"hook_event_name": "SessionStart"}, "one Markdown visual"),
-    context("a sub-agent start has no visual reminder", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, lacks="one Markdown visual"),
-    context("a sub-agent's session start has no visual reminder", {"hook_event_name": "SessionStart", "agent_id": "a1", "agent_type": "harness:worker"}, "few tool turns", lacks="one Markdown visual"),
-    context("a session start keeps the git habit", {"hook_event_name": "SessionStart"}, "## Git"),
-    context("a sub-agent's session start is not told to load the orchestrator", {"hook_event_name": "SessionStart", "agent_id": "a1", "agent_type": "harness:worker"}, "few tool turns", lacks="harness:orchestrator"),
-    context("a sub-agent is told to run long checks in the background", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "run a long check in the background"),
-    context("a sub-agent is told what stands in for Grep", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "use `rg` and `find`"),
-    context("a session is told what stands in for Grep", {"hook_event_name": "SessionStart"}, "use `rg` and `find`"),
-    context("a zsh user's agent is told the shell", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "The shell is zsh"),
-    context("another shell is not called zsh", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, lacks="The shell is zsh", shell="/bin/bash"),
-    context("the scratch folder is named", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "Throwaway files go in `/tmp/harness/project/`"),
-    context("the old temporary folder note is gone", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, lacks="runs, with a note"),
-    context("a session start makes the state folder with a map", {"hook_event_name": "SessionStart"}, wrote=("state/harness/project/README.md", "kept outside the project")),
-    context("a session start makes no folder in the project", {"hook_event_name": "SessionStart"}, not_wrote=("__harness__/README.md", "harness")),
-    context("a session start copies an old harness folder when the new one is empty", {"hook_event_name": "SessionStart"}, wrote=("state/harness/project/notes.md", "old"), files=(("__harness__/notes.md", "old"),)),
-    context("a session start leaves the old harness folder in place", {"hook_event_name": "SessionStart"}, wrote=("__harness__/notes.md", "old"), files=(("__harness__/notes.md", "old"),)),
-    context("a session start does not copy into a state folder that holds files", {"hook_event_name": "SessionStart"}, not_wrote=("state/harness/project/notes.md", "old"), files=(("state/harness/project/keep.md", "x"), ("__harness__/notes.md", "old"))),
-    context("a session start names the orchestrator", {"hook_event_name": "SessionStart"}, "harness:orchestrator"),
-    context("a session start's output is hook-specific", {"hook_event_name": "SessionStart"}, '"hookEventName": "SessionStart"'),
-    *(
-        context(f"{agent} is left to its preloaded report skill", {"hook_event_name": "SubagentStart", "agent_type": agent}, lacks=FORM_FRAGMENT)
-        if agent.startswith("harness:")
-        else context(f"{agent} is told the report form", {"hook_event_name": "SubagentStart", "agent_type": agent}, FORM_FRAGMENT)
-        for agent in AGENT_TYPES
-    ),
-    context("a session start is not told the report form", {"hook_event_name": "SessionStart"}, lacks="Not proven"),
-    context("a helper is not told that a hook checks its report", {"hook_event_name": "SubagentStart", "agent_type": "Explore"}, lacks="A hook sends back"),
-    context("a session start states the tool-turn rule", {"hook_event_name": "SessionStart"}, "few tool turns"),
-    context("a session start carries the tool-habits skill", {"hook_event_name": "SessionStart"}, "## When a call is refused"),
-    context("a sub-agent start carries the tool-habits skill", {"hook_event_name": "SubagentStart", "agent_type": "Explore"}, "## When a call is refused"),
-    context("the skill's front matter is not injected", {"hook_event_name": "SessionStart"}, lacks="description: How to make tool calls"),
-    context("a worker is told the tool-turn rule", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, "few tool turns"),
-    context("a missing skill falls back to a pointer", {"hook_event_name": "SessionStart"}, "Load the `harness:tool-habits` skill", plugin_root="nowhere"),
-    context("a helper is told the tool-turn rule", {"hook_event_name": "SubagentStart", "agent_type": "Explore"}, "few tool turns"),
-    context("no project file still gets the context", {"hook_event_name": "SessionStart"}, "orchestrator", config=None),
-    context("a broken owner file still starts the session with its context", {"hook_event_name": "SessionStart"}, "orchestrator", config=None, files=(("data/user.json", "{not json"),)),
-    context("the project variable finds the project", {"hook_event_name": "SessionStart"}, "orchestrator", cwd="elsewhere", project_dir="project"),
-    *CUE_CASES,
-    *STALE_CASES,
-)
-
-
-PROGRESS_FILE = "data/progress/case-session.jsonl"
-PROGRESS_OFFSET = "data/progress/case-session.offset"
-
-
-TWELVE_MINUTES_AGO = "__TWELVE_MINUTES_AGO__"
-
-
-def progress_line(agent: str, calls: int, limit: int | None, tool: str, summary: str, /, *, role: str = "harness:worker", description: str = "", started: str = "") -> str:
-
-    return json.dumps({"time": "2026-01-01T00:00:00+00:00", "agent_id": agent, "agent_type": role, "calls": calls, "budget": limit, "tool": tool, "summary": summary, "description": description, "started": started}) + "\n"
-
-
-def agent_progress(name: str, turns: int, /, *, wrote: str = "", not_wrote: str = "", tool_input: dict | None = None, **options: object) -> Case:
-
-    event = {"session_id": SESSION, "tool_input": tool_input or {}, **options.pop("event", {})}
-
-    return budget(name, "Goal: x", False, turns=turns, event=event, wrote=(PROGRESS_FILE, wrote) if wrote else None, not_wrote=(PROGRESS_FILE, not_wrote) if not_wrote else None, **options)
-
-
-def main_progress(name: str, text: str | None, /, *, offset: int | None = None, wrote: str = "", **options: object) -> Case:
-
-    files = ((PROGRESS_FILE, text),) if text is not None else ()
-    files += ((PROGRESS_OFFSET, str(offset)),) if offset is not None else ()
-
-    return Case(name, ("progress.py",), {"session_id": SESSION, "tool_name": "Bash", "tool_input": {}}, False, config={}, files=files, wrote=(PROGRESS_OFFSET, wrote) if wrote else None, **options)
-
-
-AGED_PROGRESS = (("data/progress/old.jsonl", "gone"), ("data/progress/old.offset", "1"), ("data/progress/recent.jsonl", "kept"))
-AGE_PROGRESS = ("touch -d '8 days ago' ../data/progress/old.jsonl ../data/progress/old.offset", "touch -d '6 days ago' ../data/progress/recent.jsonl")
-AGED_EVENT = {"session_id": SESSION, "tool_input": {}}
-
-NAMED = progress_line("abcdef123456", 30, 70, "Bash", "make check", description="Save every report", started=TWELVE_MINUTES_AGO)
-FIRST = progress_line("abcdef123456", 30, 70, "Bash", "make check")
-SECOND = progress_line("fedcba654321", 10, 35, "Read", "src/a.py", role="harness:scout")
-PARALLEL_TURNS = "".join(json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": f"m{index}", "content": [{"type": "tool_use", "id": f"t{index}", "name": "Bash", "input": {}}]}}) + "\n" for index in range(9))
-PARALLEL_LAST = "".join(json.dumps({"type": "assistant", "timestamp": NEW, "message": {"id": "m9", "content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {}}]}}) + "\n" for call in ("t9a", "t9b"))
-PARALLEL_FILES = (("s/subagents/agent-a1.jsonl", json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "Goal: x"}}) + "\n" + PARALLEL_TURNS + PARALLEL_LAST),)
-def usage(tokens: int, /, *, model: str = "claude-opus-5-5") -> dict:
-
-    return {"type": "assistant", "message": {"model": model, "usage": {"input_tokens": 1000, "cache_read_input_tokens": tokens - 3000, "cache_creation_input_tokens": 1500, "output_tokens": 500}}}
-
-
-def tokens(name: str, lines: tuple[dict, ...], context: str = "", /, **options: object) -> Case:
-
-    event = {"session_id": SESSION, "hook_event_name": "PostToolBatch", "cwd": PROJECT, "transcript_path": "transcript.jsonl", **options.pop("event", {})}
-    options.setdefault("config", {})
-
-    return Case(name, ("tokens.py",), event, False, transcript=lines, context=context, is_silent=not context, **options)
-
-
-def window(size: object, /, *, model: str = "") -> str:
-
-    return json.dumps({"modelSettings": {model: {"autoCompactWindow": size}}} if model else {"autoCompactWindow": size})
-
-
-TOKEN_CASES = (
-    tokens("tokens: a large model with no setting counts to the default window", (usage(100_000),), "Tokens left: 267k of 367k"),
-    tokens("tokens: an older model counts to its own context", (usage(100_000, model="claude-opus-4-5-20251101"),), "Tokens left: 67k of 167k"),
-    tokens("tokens: the owner's window for the model wins over the one for all", (usage(100_000),), "Tokens left: 317k of 417k", files=(("../.claude/settings.json", json.dumps({"autoCompactWindow": 200_000, "modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 450_000}}})),)),
-    tokens("tokens: a window set for another model is not used", (usage(100_000),), "Tokens left: 267k of 367k", files=(("../.claude/settings.json", window(450_000, model="claude-fable-5-2")),)),
-    tokens("tokens: the project's setting wins over the owner's", (usage(100_000),), "Tokens left: 67k of 167k", files=((".claude/settings.json", window(200_000)), ("../.claude/settings.json", window(450_000)))),
-    tokens("tokens: the variable wins over every file", (usage(100_000),), "Tokens left: 467k of 567k", env=(("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "600k"),), files=(("../.claude/settings.json", window(450_000)),)),
-    tokens("tokens: a window of auto is the default", (usage(100_000),), "Tokens left: 267k of 367k", files=(("../.claude/settings.json", window("auto")),)),
-    tokens("tokens: a window over the model's context is cut to it", (usage(100_000, model="claude-haiku-4-5"),), "Tokens left: 67k of 167k", files=(("../.claude/settings.json", window(1_000_000)),)),
-    tokens("tokens: a count just past the limit is nothing left", (usage(380_000),), "Tokens left: 0k of 367k"),
-    tokens("tokens: a count far past the limit means a raised window", (usage(500_000),), "Tokens left: 467k of 967k"),
-    tokens("tokens: with compaction off the whole context counts", (usage(100_000),), "Tokens left: 900k of 1000k", env=(("DISABLE_AUTO_COMPACT", "1"),)),
-    tokens("tokens: the last usage counts", (usage(300_000), usage(100_000)), "Tokens left: 267k of 367k"),
-    tokens("tokens: right after a summary its size counts, not the old context", (usage(360_000), {"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "auto", "preTokens": 368_000, "postTokens": 60_000}}), "Tokens left: 307k of 367k"),
-    tokens("tokens: a message the app wrote itself is no count", (usage(100_000), {"type": "assistant", "message": {"model": "<synthetic>", "usage": {"input_tokens": 0, "output_tokens": 0}}}), "Tokens left: 267k of 367k"),
-    tokens("tokens: a model it does not know gets the used count only", (usage(100_000, model="claude-next"),), "Tokens used: 100k"),
-    tokens("tokens: an agent gets its own count, not the main session's", (usage(300_000),), "Tokens left: 317k of 367k", event={"agent_id": "a1", "agent_type": "harness:worker"}, files=(("../transcript/subagents/agent-a1.jsonl", json.dumps(usage(50_000)) + "\n"),)),
-    tokens("tokens: a last result larger than the first read is read past", (usage(100_000), {"type": "user", "message": {"content": "x" * 400_000}}), "Tokens left: 267k of 367k"),
-    tokens("tokens: a session with no usage yet says nothing", ({"type": "user", "message": {"content": "hi"}},)),
-    tokens("tokens: the owner's file turns it off", (usage(100_000),), config={"tokens": {"enabled": False}}),
-    tokens("tokens: the dispatcher sends a batch to the count", (usage(100_000),), "Tokens left: 267k of 367k")._replace(script=("hooks.json", "PostToolBatch")),
-)
-PROGRESS_CASES = (
-    agent_progress("progress: a line is written at the first call of an agent", 10, wrote='"calls": 10'),
-    agent_progress("progress: a call repeating the last line writes nothing", 10, not_wrote='"calls": 10', tool_input={"command": "make check"}, files=((PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check")),)),
-    agent_progress("progress: a call that differs from the last line writes", 10, wrote='"calls": 10', tool_input={"command": "make band"}, files=((PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check")),)),
-    agent_progress("progress: another agent's last line is no repeat", 10, wrote='"calls": 10', tool_input={"command": "make check"}, files=((PROGRESS_FILE, progress_line("a2", 9, None, "Bash", "make check")),)),
-    budget("progress: a new line deletes the files of a week ago", "Goal: x", False, turns=10, event=AGED_EVENT, files=AGED_PROGRESS, git=AGE_PROGRESS, not_wrote=("data/progress/old.jsonl", "gone"), wrote=("data/progress/recent.jsonl", "kept")),
-    budget("progress: an old offset goes with its file", "Goal: x", False, turns=10, event=AGED_EVENT, files=AGED_PROGRESS, git=AGE_PROGRESS, not_wrote=("data/progress/old.offset", "1")),
-    budget("progress: no new line deletes nothing", "Goal: x", False, turns=10, event={**AGED_EVENT, "tool_input": {"command": "make check"}}, files=(*AGED_PROGRESS, (PROGRESS_FILE, progress_line("a1", 9, None, "Bash", "make check"))), git=AGE_PROGRESS, wrote=("data/progress/old.jsonl", "gone")),
-    agent_progress("progress: the line names the tool and the call", 10, wrote='"tool": "Bash", "summary": "make check"', tool_input={"command": "make check"}),
-    agent_progress("progress: a file path is the summary of an edit", 10, wrote='"summary": "src/a.py"', tool_input={"file_path": "src/a.py", "old_string": "x"}),
-    agent_progress("progress: the summary is cut to 80 characters", 10, wrote="x" * 80 + '"', not_wrote="x" * 81, tool_input={"command": "x" * 200}),
-    agent_progress("progress: the line holds a time", 10, wrote='"time": "20'),
-    agent_progress("progress: the line holds the agent and its role", 10, wrote='"agent_id": "a1", "agent_type": "harness:worker"'),
-    agent_progress("progress: the first call of a turn writes", 10, wrote='"calls": 10', files=PARALLEL_FILES, event={"tool_use_id": "t9a"}),
-    agent_progress("progress: a later call of the same turn writes nothing", 10, not_wrote='"calls"', files=PARALLEL_FILES, event={"tool_use_id": "t9b"}),
-    agent_progress("progress: an agent with a Limit line is told its elapsed minutes at the interval", 10, context="Elapsed: ", files=(("s/subagents/agent-a1.jsonl", json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "Goal: x\nLimit: 60 min, owner"}}) + "\n" + PARALLEL_TURNS + PARALLEL_LAST),), event={"tool_use_id": "t9a"}),
-    agent_progress("progress: the elapsed note quotes the Limit line", 10, context="of the brief's limit (60 min, owner)", files=(("s/subagents/agent-a1.jsonl", json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": [{"type": "text", "text": "Goal: x\nLimit: 60 min, owner"}]}}) + "\n" + PARALLEL_TURNS + PARALLEL_LAST),), event={"tool_use_id": "t9a"}),
-    agent_progress("progress: an agent with no Limit line gets no elapsed note", 10, lacks="Elapsed: "),
-    agent_progress("progress: a broken turn-state file still fails open with the note", 10, context="Elapsed: ", files=(("s/subagents/agent-a1.jsonl", json.dumps({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "Limit: 60 min"}}) + "\n" + PARALLEL_TURNS + PARALLEL_LAST), ("data/agent-turns/a1.turns", "{bad"),), event={"tool_use_id": "t9a"}),
-    Case("progress: an agent call reads no notes", ("progress.py",), budget("x", "Goal: x", False, turns=3, event={"session_id": SESSION}).event, False, lacks="Agent progress", config={}, files=budget("x", "Goal: x", False, turns=3).files + ((PROGRESS_FILE, FIRST),)),
-    main_progress("progress: the main session gets the latest lines as one note", FIRST, context="Agent progress: worker abcdef, 30 turns, last: Bash make check"),
-    main_progress("progress: two agents share one note", FIRST + SECOND, context="; scout fedcba, 10 turns, last: Read src/a.py"),
-    main_progress("progress: an agent shows its latest line only", progress_line("abcdef123456", 10, 70, "Bash", "old") + FIRST, context=", 30 turns", context_lacks=", 10 turns"),
-    agent_progress("progress: the line holds the agent's description", 10, wrote='"description": "Save every report"', files=(("s/subagents/agent-a1.meta.json", json.dumps({"description": "Save every report"})),)),
-    agent_progress("progress: the line holds the agent's start", 10, wrote='"started": "20'),
-    main_progress("progress: the note names the agent by its description and minutes", NAMED, context='worker "Save every report" 12 min, 30 turns, last: Bash make check'),
-    main_progress("progress: an agent with minutes and no description keeps its id", progress_line("abcdef123456", 30, 70, "Bash", "make check", started=TWELVE_MINUTES_AGO), context="worker abcdef 12 min, 30 turns"),
-    main_progress("progress: lines before the saved offset are not told again", FIRST + SECOND, offset=len(FIRST), context="scout fedcba", context_lacks="worker abcdef"),
-    main_progress("progress: the offset moves past the lines read", FIRST + SECOND, wrote=str(len(FIRST + SECOND)), context="Agent progress"),
-    main_progress("progress: nothing new is silent", FIRST, offset=len(FIRST), lacks="Agent progress", is_unchanged=True),
-    main_progress("progress: an unfinished line waits for its newline", FIRST + SECOND[:-1], wrote=str(len(FIRST)), context="worker abcdef", context_lacks="scout"),
-    main_progress("progress: an offset past the end starts over", FIRST, offset=99999, context="worker abcdef"),
-    main_progress("progress: a torn line is skipped", "{not json\n" + SECOND, context="scout fedcba"),
-    main_progress("progress: no file is silent", None, lacks="Agent progress"),
+    context("a session start gives the main session's text", SESSION_START, '"hookEventName": "SessionStart"', context=start_text("main.md"), context_lacks="{scratch}"),
+    context("a sub-agent start gives the sub-agent's text", AGENT_START, '"hookEventName": "SubagentStart"', context=start_text("agent.md"), context_lacks="{scratch}"),
+    context("a session start names the scratch folder", SESSION_START, context=START_SCRATCH + "/"),
+    context("a sub-agent start names the scratch folder", AGENT_START, context=START_SCRATCH + "/"),
+    context("another event gets no text", {"hook_event_name": "UserPromptSubmit", "session_id": SESSION}, is_silent=True),
+    context("a session start makes the state folder with a map", SESSION_START, wrote=("state/harness/project/README.md", "kept outside the project")),
+    context("a session start makes no folder in the project", SESSION_START, not_wrote=("__harness__/README.md", "harness")),
+    context("a session start copies an old harness folder when the new one is empty", SESSION_START, wrote=("state/harness/project/notes.md", "old"), files=(("__harness__/notes.md", "old"),)),
+    context("a session start leaves the old harness folder in place", SESSION_START, wrote=("__harness__/notes.md", "old"), files=(("__harness__/notes.md", "old"),)),
+    context("a session start does not copy into a state folder that holds files", SESSION_START, not_wrote=("state/harness/project/notes.md", "old"), files=(("state/harness/project/keep.md", "x"), ("__harness__/notes.md", "old"))),
+    context("no project file still gets the context", SESSION_START, config=None, context=START_SCRATCH),
+    context("a broken owner file still starts the session with its context", SESSION_START, config=None, files=(("data/user.json", "{not json"),), context=START_SCRATCH),
+    context("the project variable finds the project", SESSION_START, cwd="elsewhere", project_dir="project", context=START_SCRATCH),
 )
 
 
@@ -2534,183 +1202,170 @@ COMMIT_CASES = (
 )
 
 
+def given(skill: str, /) -> str:
+
+    return f"Rules for this kind of work, from harness:{skill} "
 
 
+def edit_event(path: str, /, *, tool: str = "Edit", session: str = SESSION, agent: str = "", **tool_input: str) -> dict:
+
+    key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+    event = {"tool_name": tool, "tool_input": {key: path, **tool_input}, "session_id": session}
+
+    return {**event, "agent_id": agent} if agent else event
 
 
+def bash_event(command: str, /) -> dict:
+
+    return {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": SESSION}
 
 
+def gated(name: str, event: dict, skills: tuple[str, ...], /, **options: object) -> Case:
+
+    options.setdefault("config", {})
+    if not skills:
+        return Case(name, ("skill_gate.py",), event, False, is_silent=True, **options)
+
+    return Case(name, ("skill_gate.py",), event, False, given(skills[-1]), context=given(skills[0]), is_unchanged=True, **options)
 
 
+def skill_gate(name: str, path: str, /, *skills: str, tool: str = "Edit", session: str = SESSION, agent: str = "", tool_input: dict | None = None, **options: object) -> Case:
+
+    return gated(name, edit_event(path, tool=tool, session=session, agent=agent, **(tool_input or {})), skills, **options)
 
 
-def skill_call(skill: str, /) -> dict:
-    return assistant({"type": "tool_use", "id": f"t-{skill}", "name": "Skill", "input": {"skill": skill}})
+def shell_gate(name: str, command: str, /, *skills: str, **options: object) -> Case:
+
+    return gated(name, bash_event(command), skills, **options)
 
 
-def skill_result(skill: str, text: str, /, *, is_error: bool) -> dict:
-    return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t-{skill}", "is_error": is_error, "content": text}]}}
+def prior(*events: dict) -> tuple[tuple[tuple[str, ...], dict], ...]:
+
+    return tuple((("context.py",) if "hook_event_name" in event else ("skill_gate.py",), event) for event in events)
 
 
-def skill_lines(*skills: str) -> str:
-    return "".join(json.dumps(skill_call(skill)) + "\n" for skill in skills)
-
-
-def skill_gate(name: str, path: str, is_injected: bool, text: str = "", /, *, agent: str = "", main: tuple[str, ...] = (), **options: object) -> Case:
-
-    gate_config = {"guard": {"scratch": "__scratch__"}, "skill_gate": {"*.py": ["harness:code-python"], "*.css": ["harness:code-html-css"], "docs/*.md": ["write-docs"], "*.md": ["write-md"]}}
-    options.setdefault("config", gate_config)
-    event = {"tool_name": "Edit", "tool_input": {"file_path": path}, "transcript_path": "transcript.jsonl"}
-    if agent:
-        event |= {"agent_id": "a1", "transcript_path": "project/s.jsonl"}
-        options["files"] = (("s/subagents/agent-a1.jsonl", agent),)
-    options.setdefault("transcript", tuple(skill_call(skill) for skill in main))
-    event |= options.pop("event", {})
-
-    if is_injected:
-        return Case(name, ("skill_gate.py",), event, False, is_unchanged=True, context=text or "Harness skill", **options)
-
-    return Case(name, ("skill_gate.py",), event, False, lacks="Harness skill", is_unchanged=True, **options)
-
-
-def shell_gate(name: str, command: str, is_injected: bool, text: str = "", /, *, main: tuple[str, ...] = (), **options: object) -> Case:
-    return skill_gate(name, "", is_injected, text, main=main, event={"tool_name": "Bash", "tool_input": {"command": command}}, **options)
-
-
+FIRST_EDIT = edit_event("app.py")
 BIG_BODY = "x" * 6000
-PLUG_FILES = tuple((f"plug/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n---\n{name.upper()[5:]}BODY {BIG_BODY}\n") for name in ("code-python", "code-js"))
-PY_JS_CONFIG = {"skill_gate": {"*.py": ["harness:code-python", "harness:code-js"]}}
-MARKER_LINE = {"type": "user", "message": {"content": [{"type": "text", "text": "Harness skill text: harness:code-python\n(Reference text)"}]}}
-SHELL_CONFIG = {"skill_gate": {"*.sh": ["harness:code-shell"]}}
-PADDING = {"type": "user", "message": {"content": "x" * 2200000}}
+PLUG_FILES = tuple((f"plug/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n---\n{name.upper()}BODY {BIG_BODY}\n") for name in ("python", "js"))
+PY_JS_CONFIG = {"skill_gate": {"*.py": ["harness:python", "harness:js"]}}
+TWO_PATTERNS = {"skill_gate": {"*.py": ["harness:python"], "app.*": ["harness:web"]}}
+SLASH_PATTERNS = {"skill_gate": {"docs/*.md": ["harness:web"], "*.md": ["harness:js"]}}
 PY_EDIT = "python3 - <<'EOF'\np = 'src/app.py'\ns = open(p).read()\nopen(p, 'w').write(s)\nEOF"
-READ_APP = {"tool_name": "Read", "tool_input": {"file_path": "app.py"}}
+SKILL_BY_FILE = (
+    ("q/a.py", "python"),
+    ("a.pyi", "python"),
+    ("a.js", "js"),
+    ("a.mjs", "js"),
+    ("a.cjs", "js"),
+    ("a.jsx", "js"),
+    ("a.ts", "js"),
+    ("a.mts", "js"),
+    ("a.cts", "js"),
+    ("a.tsx", "js"),
+    ("a.html", "web"),
+    ("a.css", "web"),
+    ("a.tf", "cloud"),
+    ("a.tfvars", "cloud"),
+    ("a.sh", "shell"),
+    ("a.bash", "shell"),
+    ("a.yaml", "shell"),
+    ("ci/a.yml", "shell"),
+    ("rules.mk", "shell"),
+    ("Makefile", "shell"),
+    ("sub/GNUmakefile", "shell"),
+    ("lib/a.wl", "mathematica"),
+    ("proofs/a.wls", "mathematica"),
+    ("q/a.sql", "sql"),
+)
+SKILL_BY_COMMAND = (
+    ("git commit -m 'feat: y'", "git"),
+    ("git add a && git -C x commit -m y", "git"),
+    ("gh pr create --title t", "git"),
+    ("gh pr edit 1 --body x", "git"),
+    ("snow connection list", "sql"),
+    ("aws s3 ls", "cloud"),
+    ("sam build", "cloud"),
+    ("cd infra && cdk synth", "cloud"),
+    ("terraform plan", "cloud"),
+    ("tofu validate", "cloud"),
+)
+SKILL_BY_WRITE = (
+    ("cat > app.py <<'EOF'\nx = 1\nEOF", "python"),
+    ("echo x > app.py", "python"),
+    ("sed -i s/a/b/ app.py", "python"),
+    ("cp x.txt app.py", "python"),
+    ("curl -sL -o install.sh https://x.example/i", "shell"),
+    (PY_EDIT, "python"),
+    ("python3 - <<'EOF'\nPath('a.css').write_text('x')\nEOF", "web"),
+    ("python3 - <<'EOF'\nopen('src/new.py', 'w').write('x')\nEOF", "python"),
+)
+SILENT_COMMANDS = (
+    "git status",
+    "echo snow",
+    "echo x > notes.txt",
+    "echo x > *.py",
+    'curl -sL -o "$d/install.sh" https://x.example/i',
+    "cp app.py x.txt",
+    "echo x > /tmp/harness/project/app.py",
+    "python3 app.py",
+    "python3 - <<'EOF'\nprint(open('a.py').read())\nEOF",
+)
+READ_COMMANDS = (
+    "cat app.py",
+    "head -n 5 app.py",
+    "tail -5 app.py",
+    "less app.py",
+    "sed -n 1,5p app.py",
+    "rg -n foo app.py",
+    "grep -rn foo app.py",
+    "awk '{print}' app.py",
+    "nl -ba app.py",
+    "git show HEAD:app.py",
+    "python3 - <<'EOF'\nprint(open('app.py').read())\nEOF",
+)
 SKILL_GATE_CASES = (
-    shell_gate("a Python edit script of an existing project file needs its skill", PY_EDIT, True, "harness:code-python", files=(("src/app.py", "x\n"),)),
-    shell_gate("a write_text script of an existing project file needs its skill", "python3 - <<'EOF'\nPath('a.css').write_text('x')\nEOF", True, "harness:code-html-css", files=(("a.css", "x\n"),)),
-    shell_gate("a script writing only under the throwaway folder needs nothing though it names a project file", "python3 - <<'EOF'\nopen('/tmp/harness/project/out.txt', 'w').write(open('src/app.py').read())\nEOF", False, files=(("src/app.py", "x\n"),)),
-    shell_gate("a script quoting a project file that does not exist needs nothing", "python3 - <<'EOF'\nopen('src/new.py', 'w').write('x')\nEOF", False),
-    shell_gate("a commit needs its skill", "git commit -m 'feat: y'", True, "harness:git"),
-    shell_gate("a commit with its skill passes", "git commit -m 'feat: y'", False, main=("harness:git",)),
-    shell_gate("a commit deep in a chain needs its skill", "git add a && git -C x commit -m y", True, "harness:git"),
-    shell_gate("a pull request needs the skill", "gh pr create --title t", True, "harness:git"),
-    shell_gate("git status needs no skill", "git status", False),
-    skill_gate("skill gate: a Read without a path needs nothing", "app.py", False, event={"tool_name": "Read", "tool_input": {}}),
-    skill_gate("skill gate: a Read of code gets the skill's text", "app.py", True, "reading app.py", event=READ_APP),
-    skill_gate("skill gate: a second Read finds the skill loaded", "app.py", False, main=("harness:code-python",), event=READ_APP),
-    skill_gate("skill gate: a Read of a scratch file needs nothing", "__scratch__/t/x.py", False, event={"tool_name": "Read", "tool_input": {"file_path": "__scratch__/t/x.py"}}),
-    skill_gate("skill gate: a Read of the plugin's own skill file needs nothing", "plug/skills/code-python/SKILL.md", False, plugin_root="project/plug", event={"tool_name": "Read", "tool_input": {"file_path": "plug/skills/code-python/SKILL.md"}}),
-    *(shell_gate(f"a terminal read ({command}) gets the skill's text", command, True, "reading app.py") for command in ("cat app.py", "head -n 5 app.py", "tail -5 app.py", "less app.py", "sed -n 1,5p app.py", "rg -n foo app.py", "grep -rn foo app.py", "grep -e foo app.py", "cat -n app.py")),
-    skill_gate("skill gate: a Read of a torch file needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Read", "tool_input": {"file_path": "net.py"}}, files=(("net.py", "import torch\n"),)),
-    skill_gate("skill gate: a Read of a plain python file needs no tensor skill", "net.py", False, main=("code-python",), event={"tool_name": "Read", "tool_input": {"file_path": "net.py"}}, files=(("net.py", "import os\n"),)),
-    shell_gate("a terminal read of a torch file needs the tensor skill", "cat net.py", True, "harness:code-tensor", main=("code-python",), files=(("net.py", "import torch\n"),)),
-    shell_gate("a second terminal read finds the skill loaded", "cat app.py", False, main=("harness:code-python",)),
-    shell_gate("a search with a pattern and no file reads nothing", "rg foo", False),
-    shell_gate("a pattern that looks like a file is no read", "grep app.py", False),
-    shell_gate("sed without -n reads nothing", "sed s/a/b/ app.py", False),
-    shell_gate("a terminal read of a scratch file needs nothing", "cat __scratch__/t/x.py", False),
-    shell_gate("echo of a file name reads nothing", "echo app.py", False),
-    shell_gate("snow needs its skill", "snow connection list", True, "harness:snowflake-cli", config=None),
-    shell_gate("snow sql also needs the sql skill", "snow sql -q 'select 1'", True, "harness:code-sql", config=None),
-    shell_gate("snow alone does not need the sql skill", "snow connection list", False, main=("snowflake-cli",), config=None),
-    shell_gate("aws needs its skill", "aws s3 ls", True, "harness:aws-cli", config=None),
-    shell_gate("sam needs the aws skill", "sam build", True, "harness:aws-cli", config=None),
-    shell_gate("cdk deep in a chain needs the aws skill", "cd infra && cdk synth", True, "harness:aws-cli", config=None),
-    shell_gate("terraform needs its skill", "terraform plan", True, "harness:code-terraform", config=None),
-    shell_gate("tofu needs the terraform skill", "tofu validate", True, "harness:code-terraform", config=None),
-    shell_gate("a loaded command skill is not given twice", "aws s3 ls", False, main=("aws-cli",), config=None),
-    shell_gate("echo snow runs no snow", "echo snow", False, config=None),
-    shell_gate("a quoted snow in a commit message needs no snow skill", "git commit -m 'snow aws'", False, main=("harness:git",), config=None),
-    shell_gate("an owner map adds a command", "mytool run", True, "harness:aws-cli", config={"command_skills": {"mytool": ["harness:aws-cli"]}}),
-    skill_gate("skill gate: an absolute path inside the project is judged", "@ROOT@/project/app.py", True, "editing app.py"),
-    shell_gate("a download onto a path with a variable needs nothing", 'curl -sL -o "$d/install.sh" https://x.example/i', False, config=SHELL_CONFIG),
-    shell_gate("a download onto a script needs its skill", "curl -sL -o install.sh https://x.example/i", True, "harness:code-shell", config=SHELL_CONFIG),
-    shell_gate("a script that only names a pattern needs nothing", "python3 - <<'EOF'\nprint(open('out.txt', 'w').write(str(glob('*.ts'))))\nEOF", False, config={"skill_gate": {"*.ts": ["harness:code-js"]}}),
-    shell_gate("a copy onto code needs its skill", "cp x.txt app.py", True, "harness:code-python"),
-    shell_gate("a copy of code onto another kind needs nothing", "cp app.py x.txt", False),
-    shell_gate("a redirect onto a glob needs nothing", "echo x > *.py", False),
-    skill_gate("skill gate: a skill past the tail is given again", "app.py", True, "harness:code-python", transcript=(skill_call("harness:code-python"), PADDING)),
-    skill_gate("skill gate: a skill inside the tail counts", "app.py", False, transcript=(PADDING, skill_call("harness:code-python"))),
-    shell_gate("a redirect onto code needs its skill", "echo x > app.py", True, "harness:code-python"),
-    shell_gate("sed -i on code needs its skill", "sed -i s/a/b/ app.py", True, "harness:code-python", files=(("app.py", ""),)),
-    shell_gate("a shell write into scratch needs nothing", "echo x > __scratch__/app.py", False),
-    shell_gate("a redirect onto another kind of file needs nothing", "echo x > notes.txt", False),
-    shell_gate("a Python edit with its skill passes", PY_EDIT, False, main=("harness:code-python",)),
-    shell_gate("a read-only Python script needs nothing", "python3 - <<'EOF'\nprint(open('a.py').read())\nEOF", False),
-    shell_gate("a python heredoc reading a project file needs its skill", "python3 - <<'EOF'\nprint(open('app.py').read())\nEOF", True, "reading app.py", files=(("app.py", "x\n"),)),
-    shell_gate("a uv python heredoc reading with Path needs its skill", "uv run python - <<'EOF'\nfrom pathlib import Path\nprint(Path('src/app.py').read_text())\nEOF", True, "reading src/app.py", files=(("src/app.py", "x\n"),)),
-    shell_gate("a python heredoc reading a project file that does not exist needs nothing", "python3 - <<'EOF'\nprint(open('app.py').read())\nEOF", False),
-    shell_gate("a python heredoc reading a scratch file needs nothing", "python3 - <<'EOF'\nprint(open('__scratch__/t/x.py').read())\nEOF", False, files=(("__scratch__/t/x.py", "x\n"),)),
-    shell_gate("a python heredoc naming an unmatched file needs nothing", "python3 - <<'EOF'\nprint(open('notes.txt').read())\nEOF", False, files=(("notes.txt", "x\n"),)),
-    shell_gate("git show of a revision path needs its skill", "git show HEAD:app.py", True, "reading app.py", files=(("app.py", "x\n"),)),
-    shell_gate("git show of a nested revision path resolves from the root", "cd sub && git show HEAD~2:src/app.py", True, "reading src/app.py", files=(("src/app.py", "x\n"),)),
-    shell_gate("git show of a path missing from the tree needs nothing", "git show HEAD:app.py", False),
-    shell_gate("git show with no path needs nothing", "git show HEAD", False, files=(("app.py", "x\n"),)),
-    shell_gate("git show of an unmatched path needs nothing", "git show HEAD:notes.txt", False, files=(("notes.txt", "x\n"),)),
-    shell_gate("awk with a file operand needs its skill", "awk '{print}' app.py", True, "reading app.py"),
-    shell_gate("awk with options and a file operand needs its skill", "awk -F: -v n=1 'NR==n' app.py", True, "reading app.py"),
-    shell_gate("awk with -f reads its first operand as a file", "awk -f prog.awk app.py", True, "reading app.py"),
-    shell_gate("awk reading stdin needs nothing", "awk '{print}'", False),
-    shell_gate("awk with a program that looks like a file needs nothing", "awk app.py", False),
-    shell_gate("awk on a scratch file needs nothing", "awk '{print}' __scratch__/t/x.py", False),
-    shell_gate("nl with a file operand needs its skill", "nl -ba app.py", True, "reading app.py"),
-    shell_gate("nl with a value option and a file operand needs its skill", "nl -w 3 -s: app.py", True, "reading app.py"),
-    shell_gate("nl reading stdin needs nothing", "nl -ba", False),
-    shell_gate("a heredoc to cat is no script", "cat <<'EOF'\nopen('a.py', 'w')\nEOF", False),
-    shell_gate("a script writing into scratch needs nothing", "python3 - <<'EOF'\nopen('__scratch__/a.py', 'w')\nEOF", False),
-    shell_gate("running a script needs nothing", "python3 app.py", False),
-    skill_gate("skill gate: an edit with the skill missing gets its text", "app.py", True, "Harness skill text: harness:code-python"),
-    skill_gate("skill gate: a prefixed Skill call allows", "app.py", False, main=("harness:code-python",)),
-    skill_gate("skill gate: a refused Skill call does not count", "app.py", True, "Harness skill text: harness:code-python", transcript=(skill_call("harness:code-python"), skill_result("harness:code-python", "cannot be used with Skill tool", is_error=True))),
-    skill_gate("skill gate: a Skill call that worked counts", "app.py", False, transcript=(skill_call("harness:code-python"), skill_result("harness:code-python", "Launching skill", is_error=False))),
-    skill_gate("skill gate: another skill's refusal takes nothing away", "app.py", False, transcript=(skill_call("harness:code-python"), skill_call("harness:code-js"), skill_result("harness:code-js", "refused", is_error=True))),
-    skill_gate("skill gate: a bare Skill call allows", "app.py", False, main=("code-python",)),
-    skill_gate("skill gate: another skill does not count", "app.py", True, main=("code-js",)),
-    skill_gate(
-        "skill gate: another tool naming a skill does not count",
-        "app.py",
-        True,
-        transcript=(assistant({"type": "text", "text": "Skill"}, {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"skill": "harness:code-python"}}),),
-    ),
-    skill_gate("skill gate: no project file applies the defaults", "app.py", True, "harness:code-python", config=None),
-    skill_gate("skill gate: a test file needs the testing skill with no project file", "tests/test_x.py", True, "harness:testing", config=None, main=("harness:code-python",)),
-    skill_gate("skill gate: any file under tests needs the testing skill", "tests/helper.py", True, "harness:testing", config=None, main=("harness:code-python",)),
-    skill_gate("skill gate: no key still applies the defaults", "app.py", True, "harness:code-python", config={}),
-    skill_gate("skill gate: no project file still applies the defaults", "app.py", True, "harness:code-python", config=None),
-    skill_gate("skill gate: a write importing torch needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import torch\n"}}),
-    skill_gate("skill gate: an edit adding a jaxtyping import needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), event={"tool_name": "Edit", "tool_input": {"file_path": "net.py", "new_string": "from jaxtyping import Float\n"}}),
-    skill_gate("skill gate: an existing file importing triton needs the tensor skill", "net.py", True, "harness:code-tensor", main=("code-python",), files=(("net.py", "import os\nimport triton.language as tl\n"),)),
-    skill_gate("skill gate: a tensor file still needs the python skill", "net.py", True, "harness:code-python", event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import torch\n"}}),
-    skill_gate("skill gate: a plain python file needs no tensor skill", "net.py", False, main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "import os\n"}}, files=(("net.py", "import os\n"),)),
-    skill_gate("skill gate: a word torch in a string is no import", "net.py", False, main=("code-python",), event={"tool_name": "Write", "tool_input": {"file_path": "net.py", "content": "x = 'import torch'\nimport torchvision_x\n"}}),
-    skill_gate("skill gate: scratch is exempt", "__scratch__/t/x.py", False),
-    skill_gate("skill gate: an unmatched extension passes", "notes.txt", False),
-    skill_gate("skill gate: a path outside the project passes", "@ROOT@/elsewhere/app.py", False),
-    skill_gate("skill gate: a nested file matches a bare pattern", "pkg/deep/app.py", True, "pkg/deep/app.py"),
-    skill_gate("skill gate: a missing transcript lets the call run", "app.py", False, event={"transcript_path": "missing.jsonl"}),
-    skill_gate("skill gate: a broken section falls back to the defaults", "app.py", True, "harness:code-python", config={"skill_gate": ["not", "a map"]}),
-    skill_gate("skill gate: a sub-agent reads its own transcript", "app.py", False, agent=skill_lines("harness:code-python")),
-    skill_gate("skill gate: a sub-agent does not borrow the session's skill", "app.py", True, "harness:code-python", agent=skill_lines("code-js"), main=("harness:code-python",)),
-    skill_gate("skill gate: the main session with an empty transcript gets the text", "app.py", True, "harness:code-python"),
-    skill_gate("skill gate: a preloaded skill counts", "app.py", False, agent=json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": "<command-message>code-python</command-message>\n<command-name>harness:code-python</command-name>"}]}}) + "\n"),
-    skill_gate("skill gate: a slash pattern beats a bare one", "docs/a.md", True, "write-docs"),
-    skill_gate("skill gate: the winning pattern's skills are enough", "docs/a.md", False, main=("write-docs",)),
-    skill_gate("skill gate: a bare pattern applies outside the slash one", "a.md", True, "write-md"),
-    skill_gate("skill gate: every matching bare pattern is required", "app.py", True, "harness:code-html-css", config={"skill_gate": {"*.py": ["harness:code-python"], "app.*": ["harness:code-html-css"]}}, main=("code-python",)),
-    skill_gate("skill gate: the union is allowed when both are loaded", "app.py", False, config={"skill_gate": {"*.py": ["harness:code-python"], "app.*": ["harness:code-html-css"]}}, main=("code-python", "harness:code-html-css")),
-    skill_gate("skill gate: the skill's own text is given", "app.py", True, "# Python", context_lacks="name: code-python"),
-    skill_gate("skill gate: the frontmatter is cut", "app.py", True, "PYTHONBODY", context_lacks="description: d", plugin_root="project/plug", files=PLUG_FILES, config=PY_JS_CONFIG),
-    skill_gate("skill gate: a marker in the transcript counts as loaded", "app.py", False, transcript=(MARKER_LINE,)),
-    skill_gate("skill gate: a marker in a sub-agent's transcript counts", "app.py", False, agent=json.dumps(MARKER_LINE) + "\n"),
-    skill_gate("skill gate: a marker of another skill does not count", "app.py", True, "Harness skill text: harness:code-python", transcript=(MARKER_LINE | {"message": {"content": [{"type": "text", "text": "Harness skill text: harness:code-js\nx"}]}},)),
-    skill_gate("skill gate: a note is no marker", "app.py", True, "Harness skill text: harness:code-python", transcript=(MARKER_LINE | {"message": {"content": [{"type": "text", "text": "Harness skill note: harness:code-python applies"}]}},)),
-    skill_gate("skill gate: whole skills go in up to the cap, a note for the rest", "app.py", True, "Harness skill note: harness:code-js", context_lacks="Harness skill text: harness:code-js", plugin_root="project/plug", files=PLUG_FILES, config=PY_JS_CONFIG),
-    skill_gate("skill gate: the first skill is given whole beside a note", "app.py", True, "Harness skill text: harness:code-python", plugin_root="project/plug", files=PLUG_FILES, config=PY_JS_CONFIG),
-    skill_gate("skill gate: a skill the plugin lacks gets a note", "app.py", True, "Harness skill note: harness:code-python", context_lacks="Harness skill text:", plugin_root="project/plug"),
-    skill_gate("skill gate: a name with a path is no skill", "app.py", True, "Harness skill note: harness:../x", context_lacks="Harness skill text:", config={"skill_gate": {"*.py": ["harness:../x"]}}),
-    *(skill_gate(f"skill gate: {path} needs {skill} by default", path, True, skill, config=None)
-      for path, skill in (("q/a.sql", "harness:code-sql"), ("proofs/a.wls", "harness:code-mathematica"), ("lib/a.wl", "harness:code-mathematica"), ("a.yaml", "harness:code-yaml"), ("ci/a.yml", "harness:code-yaml"), ("Makefile", "harness:code-make"), ("sub/GNUmakefile", "harness:code-make"), ("rules.mk", "harness:code-make"))),
-    skill_gate("skill gate: one note per missing skill", "app.py", True, "harness:code-html-css", config={"skill_gate": {"*.py": ["harness:code-python", "harness:code-html-css"]}}, main=("code-python",)),
+    *(skill_gate(f"skill gate: {path} needs {skill} by default", path, skill, config=None) for path, skill in SKILL_BY_FILE),
+    skill_gate("skill gate: a notebook edit needs the python skill", "a.ipynb", "python", tool="NotebookEdit"),
+    skill_gate("skill gate: a write needs the skill", "app.py", "python", tool="Write"),
+    skill_gate("skill gate: an absolute path inside the project is judged", "@ROOT@/project/app.py", "python"),
+    skill_gate("skill gate: an unmatched extension passes", "notes.txt"),
+    skill_gate("skill gate: a path outside the project passes", "@ROOT@/elsewhere/app.py"),
+    skill_gate("skill gate: a throwaway file is exempt", "/tmp/harness/project/x.py"),
+    skill_gate("skill gate: the text leaves out the frontmatter", "app.py", "python", context_lacks="name: python"),
+    skill_gate("skill gate: a second edit is given nothing", "app.py", before=prior(FIRST_EDIT)),
+    skill_gate("skill gate: a second file of the same kind is given nothing", "b.py", before=prior(FIRST_EDIT)),
+    skill_gate("skill gate: a file of another kind is still given its skill", "a.css", "web", before=prior(FIRST_EDIT)),
+    skill_gate("skill gate: another session is given the text", "app.py", "python", session="other-session", before=prior(FIRST_EDIT)),
+    skill_gate("skill gate: a sub-agent is given the text the main session had", "app.py", "python", agent="agent-case1", before=prior(FIRST_EDIT)),
+    skill_gate("skill gate: a sub-agent is given the text once", "app.py", agent="agent-case1", before=prior(edit_event("app.py", agent="agent-case1"))),
+    skill_gate("skill gate: the text is given again after a session start", "app.py", "python", before=prior(FIRST_EDIT, SESSION_START)),
+    skill_gate("skill gate: a sub-agent's start forgets what that agent was given", "app.py", "python", agent="agent-case1", before=prior(edit_event("app.py", agent="agent-case1"), AGENT_START)),
+    skill_gate("skill gate: a sub-agent's start keeps what the main session was given", "app.py", before=prior(FIRST_EDIT, AGENT_START)),
+    gated("skill gate: a Read is given nothing", {"tool_name": "Read", "tool_input": {"file_path": "app.py"}, "session_id": SESSION}, ()),
+    skill_gate("skill gate: an edit after a Read is given the text", "app.py", "python", before=prior({"tool_name": "Read", "tool_input": {"file_path": "app.py"}, "session_id": SESSION})),
+    *(shell_gate(f"skill gate: a terminal read is given nothing: {command!r}", command, files=(("app.py", "x\n"),)) for command in READ_COMMANDS),
+    skill_gate("skill gate: an existing torch file needs the tensor skill", "net.py", "python", "tensor", files=(("net.py", "import torch\n"),)),
+    skill_gate("skill gate: an existing file importing triton needs the tensor skill", "net.py", "python", "tensor", files=(("net.py", "import os\nimport triton.language as tl\n"),)),
+    skill_gate("skill gate: a write importing torch needs the tensor skill", "net.py", "python", "tensor", tool="Write", tool_input={"content": "import torch\n"}),
+    skill_gate("skill gate: an edit adding a jaxtyping import needs the tensor skill", "net.py", "python", "tensor", tool_input={"new_string": "from jaxtyping import Float\n"}),
+    skill_gate("skill gate: a plain python file needs no tensor skill", "net.py", "python", tool="Write", tool_input={"content": "import os\n"}, lacks=given("tensor")),
+    skill_gate("skill gate: a word torch in a string is no import", "net.py", "python", tool="Write", tool_input={"content": "x = 'import torch'\nimport torchvision_x\n"}, lacks=given("tensor")),
+    *(shell_gate(f"skill gate: a command needs {skill}: {command!r}", command, skill, config=None) for command, skill in SKILL_BY_COMMAND),
+    *(shell_gate(f"skill gate: a shell write needs {skill}: {command!r}", command, skill, files=(("src/app.py", "x\n"), ("app.py", "x\n"))) for command, skill in SKILL_BY_WRITE),
+    *(shell_gate(f"skill gate: a command that needs nothing: {command!r}", command) for command in SILENT_COMMANDS),
+    shell_gate("skill gate: a heredoc write is given its skill once", "cat > b.py <<'EOF'\nx = 1\nEOF", before=prior(FIRST_EDIT)),
+    shell_gate("skill gate: a second commit is given nothing", "git commit -m 'feat: y'", before=prior(bash_event("git commit -m 'feat: x'"))),
+    shell_gate("skill gate: a quoted snow in a commit message needs no sql skill", "git commit -m 'snow aws'", "git", lacks="harness:sql"),
+    shell_gate("skill gate: an owner map adds a command", "mytool run", "cloud", config={"command_skills": {"mytool": ["harness:cloud"]}}),
+    skill_gate("skill gate: a slash pattern beats a bare one", "docs/a.md", "web", config=SLASH_PATTERNS, lacks=given("js")),
+    skill_gate("skill gate: a bare pattern applies outside the slash one", "a.md", "js", config=SLASH_PATTERNS),
+    skill_gate("skill gate: every matching bare pattern is given", "app.py", "python", "web", config=TWO_PATTERNS),
+    skill_gate("skill gate: a broken section falls back to the defaults", "app.py", "python", config={"skill_gate": ["not", "a map"]}),
+    skill_gate("skill gate: the plugin's text is cut at its frontmatter", "app.py", "python", plugin_root="project/plug", files=PLUG_FILES, lacks="description: d"),
+    skill_gate("skill gate: whole skills go in up to the cap", "app.py", "python", plugin_root="project/plug", files=PLUG_FILES, config=PY_JS_CONFIG, lacks="JSBODY"),
+    skill_gate("skill gate: a skill past the cap comes with the next call", "app.py", "js", plugin_root="project/plug", files=PLUG_FILES, config=PY_JS_CONFIG, lacks="PYTHONBODY", before=prior(FIRST_EDIT)),
+    skill_gate("skill gate: a skill the plugin lacks gives nothing", "app.py", plugin_root="project/plug"),
+    skill_gate("skill gate: a name with a path is no skill", "app.py", config={"skill_gate": {"*.py": ["harness:../x"]}}),
 )
 
 
@@ -2726,200 +1381,42 @@ COMMAND_CASES = (
 )
 
 
-DISPATCH_CRASH = (("data/progress/case-session.jsonl", "{}\n"), ("data/progress/case-session.offset/blocked", ""))
-
-
 def dispatched(name: str, command: str, blocks: bool, text: str = "", /, *, event: dict | None = None, **options: object) -> Case:
-    tool_event = {"tool_name": "Bash", "tool_input": {"command": command}, **(event or {})}
+    tool_event = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": SESSION, **(event or {})}
     options.setdefault("config", STRICT)
 
     return Case(name, ("dispatch.py", "PreToolUse"), tool_event, blocks, text, **options)
 
 
+BROKEN_GATE = (("data/skill-gate", "in the way"),)
+GOOD_COMMIT = "git commit -m 'feat: y' -m '* z'"
 DISPATCH_CASES = (
     dispatched("dispatcher: a guard refusal still refuses", "git reset --hard HEAD~1", True, "history"),
     dispatched("dispatcher: the commit rule still refuses", "git commit -m 'bad title'", True, "commit rule", git=("git init -q",)),
-    dispatched("dispatcher: a changed command and its note arrive together", "uv run pytest -q | grep FAIL", False, "set -o pipefail", updated={"command": "set -o pipefail; uv run pytest -q | grep FAIL"}, context="put in front"),
-    dispatched("dispatcher: a refusal still prints what earlier hooks collected", "git reset --hard HEAD~1", True, "Agent progress", event={"session_id": SESSION}, files=((PROGRESS_FILE, FIRST),)),
+    dispatched("dispatcher: a changed command and its note arrive together", "uvx ruff check", False, updated={"command": "uvx '--exclude-newer=7 days' ruff check"}, context="release delay"),
+    dispatched("dispatcher: a refusal still prints what earlier hooks collected", "uvx ruff check && git commit -m 'bad title'", True, "release delay", git=("git init -q",)),
     dispatched("dispatcher: a plain call passes in silence", "ls", False, is_silent=True),
-    dispatched("dispatcher: a crashing hook does not stop the guard", "git reset --hard HEAD~1", True, "failed and let the call run", event={"session_id": SESSION}, files=DISPATCH_CRASH),
-    dispatched("dispatcher: a crashing hook lets a plain call through", "ls", False, "failed and let the call run", event={"session_id": SESSION}, files=DISPATCH_CRASH),
-    dispatched("dispatcher: an Agent call reaches the guard", "", True, "rule: generic_agent", event={"tool_name": "Agent", "tool_input": {"prompt": "p", "subagent_type": "Explore"}}),
-    Case("dispatcher: the turn hook runs from its event", ("dispatch.py", "Stop"), {"session_id": SESSION}, False, is_silent=True),
+    dispatched("dispatcher: a crashing hook does not stop the guard", f"pip install x && {GOOD_COMMIT}", True, "failed and let the call run", git=("git init -q",), files=BROKEN_GATE),
+    dispatched("dispatcher: a crashing hook lets a plain call through", GOOD_COMMIT, False, "failed and let the call run", git=("git init -q",), files=BROKEN_GATE),
+    dispatched("dispatcher: a commit gets the git skill", GOOD_COMMIT, False, given("git"), git=("git init -q",)),
+    dispatched("dispatcher: an edit reaches the skill gate", "", False, given("python"), event=edit_event("app.py")),
+    dispatched("dispatcher: a write reaches the skill gate", "", False, given("python"), event=edit_event("app.py", tool="Write")),
+    dispatched("dispatcher: a notebook edit reaches the skill gate", "", False, given("python"), event=edit_event("a.ipynb", tool="NotebookEdit")),
+    dispatched("dispatcher: a Read is given no skill", "", False, event={"tool_name": "Read", "tool_input": {"file_path": "app.py"}}, is_silent=True),
+    dispatched("dispatcher: a Read of a secret still asks", "", True, "reads or prints a credential", event={"tool_name": "Read", "tool_input": {"file_path": ".env"}}),
+    Case("dispatcher: the context hook runs from its event", ("dispatch.py", "SessionStart"), SESSION_START, False, "SessionStart", config={}),
 )
 
-PIPEFAIL_NOTE = "put in front"
 
-
-def pipefail(name: str, command: str, fixed: str | None, /, *, agent: bool = False, config: dict | None = STRICT) -> Case:
-    tool_input = {"command": command}
-    event = {"tool_name": "Bash", "tool_input": tool_input, **({"agent_id": "agent-case1"} if agent else {})}
-    if fixed is None:
-        return Case(name, ("guard.py",), event, False, config=config, is_unchanged=True, lacks=PIPEFAIL_NOTE)
-
-    if "grep" not in command:
-        return Case(name, ("guard.py",), event, False, config=config, updated={"command": fixed}, lacks=PIPEFAIL_NOTE)
-
-    return Case(name, ("guard.py",), event, False, "set -o pipefail", config, updated={"command": fixed}, context="put in front")
-
-
-def kill(name: str, command: str, blocks: bool, /, *, agent: bool = False) -> Case:
-    event = {"tool_name": "Bash", "tool_input": {"command": command}, **({"agent_id": "agent-case1"} if agent else {})}
-    if blocks:
-        return Case(name, ("guard.py",), event, True, "pgrep -x <name>", STRICT)
-
-    return Case(name, ("guard.py",), event, False, config=STRICT, is_unchanged=True)
-
-
-PIPEFAIL = "set -o pipefail; "
-PIPEFAIL_REWRITES = (
-    "pytest -q | tail -5",
-    "git commit -m 'feat: x' | tail -5",
-    "git commit -m 'feat: x' 2>&1 | grep -v hint",
-    "git add a.py && git commit -m 'feat: x' | tail",
-    "pytest -q 2>&1 | tail -5",
-    "pytest -q 2>&1 |tail",
-    "pytest | tail -q",
-    "python3 -m pytest -x | grep FAIL",
-    "uv run pytest tests | grep FAIL",
-    "uv run --frozen pytest | tail",
-    "uv run python tests/run_cases.py | tail -5",
-    "make test | tail",
-    "make | tail",
-    "uv run ruff check | tail",
-    "npm test | tail",
-    "pnpm test | tail",
-    "yarn run lint | tail",
-    "cargo test | tail",
-    "cargo build | tail",
-    "cargo check | tail",
-    "go test ./... | tail",
-    "go build ./... | tail",
-    "go vet ./... | tail",
-    "ruff check . | tail",
-    "mypy src | tail",
-    "pyright | tail",
-    "terraform validate | grep Error",
-    "terraform plan | tail",
-    "dbt test --target dev | tail",
-    "gradle test | tail",
-    "mvn test | tail",
-    "cd src && pytest -q | tail",
-    "FOO=1 pytest | tail",
-    "pytest | /usr/bin/tail",
-)
-PIPEFAIL_UNCHANGED = (
-    "pytest |& head",
-    "python -m pytest | head",
-    "npm run build | head",
-    "tsc --noEmit | head",
-    "pytest | head -5",
-    "pytest | grep -q passed",
-    "pytest | grep -m 1 passed",
-    "pytest | grep -l passed",
-    "pytest | grep -L passed",
-    "pytest | grep -iq passed",
-    "pytest | grep --quiet passed",
-    "pytest | grep passed -m1",
-    "rg x | head",
-    "cat f | head",
-    "git log | head",
-    "ls | grep py",
-    "pytest -q",
-    "pytest -q > out.txt; tail out.txt",
-    "pytest | wc -l",
-    "pytest || tail",
-    "pytest && tail f",
-    "set -o pipefail; pytest | tail",
-    "bash -o pipefail -c 'pytest | tail'",
-    "echo pytest | tail",
-    "npm ls | tail",
-    "cargo fmt | tail",
-    "go mod tidy | tail",
-    "terraform fmt | tail",
-    "terraform show | tail",
-    "uv run python script.py | tail",
-    "python tests/run_cases.py | tail",
-    "sh -c 'cd src; pytest | tail -5'",
-    "git commit -m 'feat: x'",
-    "git commit -m 'feat: x' && git log | tail -3",
-    "git status | tail -3",
-    "git commit -m 'feat: x' | wc -l",
-)
-PIPEFAIL_CASES = (
-    *(pipefail(f"pipefail is set before {command!r}", command, PIPEFAIL + command) for command in PIPEFAIL_REWRITES),
-    *(pipefail(f"pipefail is not set before {command!r}", command, None) for command in PIPEFAIL_UNCHANGED),
-    pipefail("a sub-agent's check pipe gets pipefail too", "pytest | tail", PIPEFAIL + "pytest | tail", agent=True, config=None),
-    pipefail("a sub-agent's plain read keeps no pipefail", "rg x | head", None, agent=True, config=None),
-    pipefail("pipefail is set with no project file", "pytest | tail", PIPEFAIL + "pytest | tail", config=None),
-    pipefail("a heredoc body is no command", "cat <<'EOF'\npytest | tail\nEOF", None),
-)
-KILL_REFUSED = (
-    "pkill -f cat",
-    "pkill -f '[u]sr/bin'",
-    "pkill cat",
-    "pkill -9 cat",
-    "pkill -9f cat",
-    "pkill --full cat",
-    "pkill -fx cat",
-    "pkill -u me node",
-    "pkill -ux me node",
-    "pkill -TERM node",
-    "killall -r 'x.*'",
-    "killall --regexp x",
-    "killall -qr x",
-    "sudo pkill -f x",
-    "sudo -u root pkill node",
-    "env FOO=1 pkill node",
-    "nohup pkill -f x",
-    "sh -c 'pkill -f x'",
-    "bash -c 'sudo killall -r x'",
-    "echo a; pkill node",
-    "pgrep node && pkill node",
-)
-KILL_RUNS = (
-    "pkill -x node",
-    "pkill -9 -x node",
-    "pkill -x -9 node",
-    "pkill -KILL -x node",
-    "pkill --exact node",
-    "pkill -u me -x node",
-    "sudo pkill -x node",
-    "sh -c 'pkill -x node'",
-    "kill 123",
-    "kill -9 123",
-    "pgrep -x node",
-    "pgrep -af cat",
-    "killall node",
-    "killall -9 node",
-    "killall -e node",
-    "echo pkill -f cat",
-    "pkill --help",
-    "grep -r pkill .",
-)
 NESTED_SUBSTITUTIONS = "echo a\n" + "echo $( ` \n" * 300
 UNCLOSED_SUBSTITUTIONS = "echo a\n" + "echo $(\n" * 240
 DELETE_ESCAPE_CASES = (
     bash("a delete over ssh is refused", "ssh host rm x", True, DELETE),
     bash("a quoted delete over ssh is refused", 'ssh host "rm -rf /srv/x"', True, DELETE),
-    agent_bash("a sub-agent's delete over ssh is refused with its own message", "ssh host rm x", True, AGENT_DELETE, config=STRICT),
+    agent_bash("a sub-agent's delete over ssh is refused with its own message", "ssh host rm x", True, DELETE, config=STRICT),
     bash("a read over ssh runs", "ssh host ls x", False),
     bash("busybox rm is refused", "busybox rm x", True, DELETE),
     bash("busybox ls runs", "busybox ls x", False),
-    bash("a variable set to rm is refused as the command", "X=rm; $X x", True, DELETE),
-    bash("a braced variable set to rm is refused as the command", "X=rm; ${X} -rf y", True, DELETE),
-    bash("a quoted variable set to rm is refused as the command", 'X=rm; "$X" x', True, DELETE),
-    bash("a substitution naming rm is refused as the command", "$(echo rm) x", True, DELETE),
-    bash("a variable set to ls runs as the command", "X=ls; $X x", False),
-    bash("python -c with os.remove is refused", "python3 -c \"import os; os.remove('a')\"", True, DELETE),
-    bash("python -c with os.unlink is refused", "python3 -c \"import os; os.unlink('a')\"", True, DELETE),
-    bash("python -c with os.rmdir is refused", "python3 -c \"import os; os.rmdir('a')\"", True, DELETE),
-    bash("python -c with shutil.rmtree is refused", "python3 -c \"import shutil; shutil.rmtree('a')\"", True, DELETE),
-    bash("python -c with Path.unlink is refused", "python3 -c \"from pathlib import Path; Path('a').unlink()\"", True, DELETE),
-    bash("python -c with Path.rmdir is refused", "python3 -c \"from pathlib import Path; Path('a').rmdir()\"", True, DELETE),
-    bash("a python heredoc with shutil.rmtree is refused", "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('d')\nEOF", True, DELETE),
-    bash("a uv run python heredoc with os.remove is refused", "uv run python - <<'EOF'\nimport os\nos.remove('d')\nEOF", True, DELETE),
-    agent_bash("a sub-agent's python delete is refused with its own message", "python3 -c \"import os; os.remove('a')\"", True, AGENT_DELETE, config=STRICT),
     *(bash(f"bypass refused: {command!r}", command, True, BYPASS, config=None) for command in (
         "claude --dangerously-skip-permissions", "claude -p x --allow-dangerously-skip-permissions", "claude --permission-mode bypassPermissions -p x",
         "claude --permission-mode=bypassPermissions -p x", "env FOO=1 claude --dangerously-skip-permissions", "bash -c 'claude --dangerously-skip-permissions -p x'",
@@ -2931,19 +1428,8 @@ DELETE_ESCAPE_CASES = (
         "claude --allowedTools Bash -p x", "claude --permission-mode acceptEdits -p x", "rg -- --dangerously-skip-permissions README.md",
         "echo \"--dangerously-skip-permissions\"", "grep -- --permission-mode bypassPermissions a.md", "claude -p \"explain --dangerously-skip-permissions\"",
     )),
-    bash("python -c without a delete runs", "python3 -c \"print(1)\"", False),
-    bash("a python heredoc without a delete runs", "python3 - <<'EOF'\nprint(1)\nEOF", False),
-    bash("a delete word in a heredoc of another command runs", "cat <<'EOF'\nos.remove('a')\nEOF", False),
     bash("truncate is refused", "truncate -s 0 a.py", True, DELETE),
     bash("truncate --help runs", "truncate --help", False),
-    bash("make clean is refused", "make clean", True, DELETE),
-    bash("make distclean is refused", "make distclean", True, DELETE),
-    bash("make clean in another folder is refused", "make -C sub clean", True, DELETE),
-    bash("make with a folder starting in n is refused", "make -Cnode clean", True, DELETE),
-    bash("make build runs", "make build", False),
-    bash("make clean as a dry run runs", "make -n clean", False),
-    bash("make clean as a dry run in a letter cluster runs", "make -nB clean", False),
-    bash("make clean as a long dry run runs", "make --just-print clean", False),
     bash("rm --help runs", "rm --help", False),
     bash("rm --version runs", "rm --version", False),
     bash("rm with a long option that is no help is refused", "rm --force x", True, DELETE),
@@ -2958,69 +1444,9 @@ DELETE_ESCAPE_CASES = (
     bash("240 lines of unclosed substitutions are read in under a second", UNCLOSED_SUBSTITUTIONS, False, max_seconds=1.0),
     bash("a delete past the nesting bound is still refused", "echo " + "$(" * 20 + "x" + ")" * 20 + "; rm y", True, DELETE),
 )
-KILL_CASES = (
-    *(kill(f"{command!r} is refused", command, True) for command in KILL_REFUSED),
-    *(kill(f"{command!r} runs", command, False) for command in KILL_RUNS),
-    kill("a sub-agent's broad pkill is refused", "pkill -f cat", True, agent=True),
-    kill("a sub-agent's pkill -x runs", "pkill -x node", False, agent=True),
-)
-
-
-
-
-
-
-
-
-JUDGE_DETACH = "(nohup uv run python judge.py run2 > run2/out.txt 2>&1; echo $? > run2/done) > /dev/null 2>&1 &"
-DETACH_REFUSED = ("nohup x", "setsid x", "x & disown", "sleep 9 &", "(a; b) &", "bash -c 'a &'", "a & b")
-DETACH_RUNS = ("a & b & wait", "a & wait", "(a & b &) ; wait", "cmd > f 2>&1", "a && b", "echo 'a & b'", "rg '&'", "cmd &> f", "cmd >& f", "a |& b", 'echo "a &"')
-DETACH_CASES = (
-    bash("the detached judge wrapper is refused", JUDGE_DETACH, True, "rule: detach"),
-    background_bash("the detached judge wrapper is refused in the background too", JUDGE_DETACH + "; sleep 20; tail -5 run2/out.txt", True, "rule: detach"),
-    agent_bash("a sub-agent's detached wrapper is refused", JUDGE_DETACH, True, "rule: detach"),
-    *(bash(f"{command!r} is refused as a detach", command, True, "rule: detach") for command in DETACH_REFUSED),
-    *(bash(f"{command!r} is not a detach", command, False) for command in DETACH_RUNS),
-)
-PGREP_REFUSED = (
-    "until ! pgrep -f train.py; do sleep 5; done",
-    "timeout 60 sh -c 'while pgrep -f x >/dev/null; do sleep 2; done'",
-    "tail --pid=$(pgrep -f run_all | head -1) -f /dev/null",
-    "while pgrep -af worker >/dev/null; do sleep 2; done",
-    "kill $(pgrep --full train.py)",
-    'until [ -z "$(pgrep -fl train.py)" ]; do sleep 5; done',
-)
-PGREP_RUNS = ("pgrep -af python", "pgrep -af python | head -3", "pgrep -x python", "ps aux | rg train", "until ! pgrep -x python; do sleep 5; done", "pgrep -af x | head; kill $(pgrep -x y)", "pgrep -f train.py | xargs kill")
-PGREP_CASES = (
-    *(bash(f"{command!r} is refused as a pgrep wait", command, True, "rule: pgrep_wait") for command in PGREP_REFUSED),
-    *(bash(f"{command!r} is not a pgrep wait", command, False) for command in PGREP_RUNS),
-)
-OWNERSHIP_LINE = "This codebase is yours: what it is for and how it is built are your call, and you will keep building on it."
-OWNERSHIP_CASES = (
-    context("a session start says the codebase is the model's", {"hook_event_name": "SessionStart"}, OWNERSHIP_LINE),
-    context("a sub-agent start does not say it", {"hook_event_name": "SubagentStart", "agent_type": "harness:worker"}, lacks="This codebase is yours"),
-    context("a session event carrying an agent id gets no ownership line", {"hook_event_name": "SessionStart", "agent_id": "a1"}, lacks="This codebase is yours"),
-    context("a helper start does not say it", {"hook_event_name": "SubagentStart", "agent_type": "Explore"}, lacks="This codebase is yours"),
-)
-
-
-def lint(name: str, text: str, found: str = "", /, *, path: str = "a.py", head: str | None = None, rules: tuple[str, ...] | None = None, setup: tuple[str, ...] | None = None, files: tuple[tuple[str, str], ...] = (), **options: object) -> Case:
-
-    event = {"tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/{path}"}}
-    config = LINT_ALL_RULES if rules is None else {"lint": {"rules": list(rules)}}
-    if head is None:
-        placed = ((path, text), *files)
-        git = setup if setup is not None else ()
-    else:
-        placed = ((path, head), *files)
-        git = setup if setup is not None else (BASE, f"printf %s {shlex.quote(text)} > {path}")
-    silent = {} if found else {"is_silent": True}
-
-    return Case(name, ("lint.py",), event, False, found, config, files=placed, git=git, **silent, **options)
 
 
 LINT_ALL_RULES = {"lint": {"rules": ["comment", "docstring", "split", "untyped", "tensor", "tolerance"]}}
-STAGED_NEW = ("git init -q",)
 SPLIT_ONLY = ("split",)
 TENSOR_ONLY = ("tensor",)
 TOLERANCE_ONLY = ("tolerance",)
@@ -3033,7 +1459,33 @@ RUFF_TOML_88 = (("ruff.toml", "line-length = 88\n"),)
 RUFF_DOCS = (("pyproject.toml", '[tool.ruff.lint]\nselect = ["E", "D"]\n'),)
 RUFF_DOCS_EXTENDED = (("ruff.toml", '[lint]\nextend-select = ["D100"]\n'),)
 RUFF_SELECT_OTHER = (("pyproject.toml", '[tool.ruff.lint]\nselect = ["E", "DTZ"]\n'),)
+
+
+def lint(name: str, text: str, found: str = "", /, *, path: str = "a.py", head: str | None = None, rules: tuple[str, ...] | None = None, setup: tuple[str, ...] | None = None, files: tuple[tuple[str, str], ...] = (), options: tuple[str, ...] | None = None, **more: object) -> Case:
+
+    config = more.pop("config", LINT_ALL_RULES if rules is None else {"lint": {"rules": list(rules)}})
+    if head is None:
+        placed = ((path, text), *files)
+        git = setup if setup is not None else ()
+    else:
+        placed = ((path, head), *files)
+        git = setup if setup is not None else (BASE, f"printf %s {shlex.quote(text)} > {path}")
+    script = ("lint.py", *((path,) if options is None else options))
+
+    return Case(name, script, {}, False, found, config, files=placed, git=git, start="project", is_exit_one=bool(found), is_silent=not found, **more)
+
+
+LINT_CLI_CASES = (
+    lint("lint: with the plugin defaults a comment and a docstring are flagged", '"""about"""\nx = 1  # why\n', "a.py:2: comment:", config={}),
+    lint("lint: with no paths the changed and untracked files are read", "x = 1  # why\n", "a.py:1: comment:", options=(), setup=("git init -q",)),
+    lint("lint: with no paths an unchanged file is not read", "x = 1  # why\n", options=(), setup=("git init -q && git add -A && git commit -qm base",)),
+    lint("lint: --all prints a finding already in HEAD", "x = 1  # why\n", "a.py:1: comment:", options=("--all", "a.py"), setup=("git init -q && git add -A && git commit -qm base",)),
+    lint("lint: a folder is walked", "x = 1  # why\n", "src/a.py:1: comment:", path="src/a.py", options=("src",)),
+)
+
+
 LINT_CASES = (
+    *LINT_CLI_CASES,
     lint("lint: a comment is reported with its line and the change", "x = 1  # why\n", "a.py:1: comment: delete the comment"),
     lint("lint: a comment on its own line is reported", "x = 1\n# why\ny = 2\n", "a.py:2: comment:"),
     lint("lint: a shebang and an encoding line are not findings", "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nx = 1\n"),
@@ -3089,8 +1541,6 @@ LINT_CASES = (
     lint("lint: a file that is not python gives no note", "x = 1  # why\n", path="a.txt"),
     lint("lint: a file under a virtual environment gives no note", "x = 1  # why\n", path=".venv/lib/a.py"),
     lint("lint: a file outside the project gives no note", "x = 1  # why\n", path="../outside.py"),
-    Case("lint: with the plugin defaults a comment and a docstring are flagged", ("lint.py",), {"tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, "a.py:2: comment:", config={}, files=(("a.py", '"""about"""\nx = 1  # why\n'),)),
-    Case("lint: outside git a comment the file held before the edit is not flagged", ("lint.py",), {"tool_name": "Edit", "tool_input": {"file_path": f"{PROJECT}/a.py"}, "tool_response": {"originalFile": "x = 1  # why\n"}}, False, config={}, files=(("a.py", "x = 2  # why\n"),), is_silent=True),
     lint("lint: an old comment on a line whose code changed is not new", "x = 2  # why\n", head="x = 1  # why\n"),
     lint("lint: a vendored file is skipped", "x = 1  # why\n", path="vendor/a.py"),
     lint("lint: a javascript line comment is reported", "const a = 1; // why\n", "a.js:1: comment: delete the comment", path="a.js"),
@@ -3108,9 +1558,6 @@ LINT_CASES = (
     lint("lint: the owner file can turn every rule off", "x = 1  # why\n", rules=()),
     lint("lint: the owner file can turn one rule off", "x = 1  # why\n", rules=("docstring", "split", "untyped")),
     lint("lint: the owner file keeps another rule on", "x = 1  # why\n", "a.py:1: comment:", rules=("comment",)),
-    lint("lint: a note holds at most ten lines then counts the rest", "".join(f"# c{number}\n" for number in range(13)) + "x = 1\n", "and 3 more"),
-    Case("lint: the dispatcher routes a Write to the lint hook", ("hooks.json", "PostToolUse"), {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": f"{PROJECT}/a.py"}}, False, "a.py:1: comment:", LINT_ALL_RULES, files=(("a.py", "x = 1  # why\n"),)),
-    Case("lint: the dispatcher does not route a Bash call to the lint hook", ("hooks.json", "PostToolUse"), {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "true"}}, False, lacks="comment:", config={}, files=(("a.py", "x = 1  # why\n"),)),
     lint("lint: a table of calls on their own lines is not a finding", "CASES = (\n    f(1),\n    f(2),\n)\n", rules=SPLIT_ONLY),
     lint("lint: a dict of entries on their own lines is not a finding", 'TABLE = {\n    "a": 1,\n    "b": 2,\n}\n', rules=SPLIT_ONLY),
     lint("lint: an annotated list on its own lines is not a finding", "ROWS: list[int] = [\n    1,\n    2,\n]\n", rules=SPLIT_ONLY),
@@ -3226,15 +1673,13 @@ def get_hook_command(hooks: Path, name: str, /) -> str:
 
 def run_hook(hooks: Path, script: tuple[str, ...], event: dict, environment: dict[str, str], root: Path, /, *, folder: Path | None = None) -> subprocess.CompletedProcess[str]:
 
-    paths = {key: str(root / event[key]) for key in ("transcript_path", "agent_transcript_path") if key in event}
-
     command = ["uv", "run", "--script", str(hooks / script[0]), *script[1:]]
     if script[0] == "hooks.json":
         command = ["sh", "-c", get_hook_command(hooks, script[1])]
     try:
         return subprocess.run(
             command,
-            input=json.dumps({**event, **paths}).replace(ROOT, str(root)),
+            input=json.dumps(event).replace(ROOT, str(root)),
             capture_output=True,
             text=True,
             env=environment,
@@ -3248,11 +1693,8 @@ def run_hook(hooks: Path, script: tuple[str, ...], event: dict, environment: dic
 def run_case(case: Case, hooks: Path, /) -> str:
 
     WORK.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=WORK) as directory, ExitStack() as stack:
+    with tempfile.TemporaryDirectory(dir=WORK) as directory:
         root = Path(directory).resolve()
-        holders = start_holders(root, case.holds)
-        stack.callback(stop_holders, holders)
-        holder_tokens = get_holder_tokens(holders)
         project = root / "project"
         (project / "__scratch__" / "t").mkdir(parents=True)
         (root / "data").mkdir()
@@ -3262,18 +1704,16 @@ def run_case(case: Case, hooks: Path, /) -> str:
         for name, text in case.files:
             path = resolve(root, name)
             path.parent.mkdir(parents=True, exist_ok=True)
-            twelve_minutes_ago = (datetime.now(UTC) - timedelta(minutes=12, seconds=30)).isoformat(timespec="seconds")
-            path.write_text(fill_holder_tokens(text.replace(ROOT, str(root)).replace(TWELVE_MINUTES_AGO, twelve_minutes_ago), holder_tokens))
+            path.write_text(text.replace(ROOT, str(root)))
         for command in case.git:
             subprocess.run(command, shell=True, cwd=project, check=True, capture_output=True, env={**os.environ, "HOME": str(root), **GIT_IDENTITY})
         for name, target in case.links:
             (root / name).symlink_to(root / target)
-        for name in (case.cwd, case.project_dir, case.home):
+        for name in (case.cwd, case.project_dir):
             if name:
                 (root / name).mkdir(parents=True, exist_ok=True)
-        (root / "transcript.jsonl").write_text("".join(f"{json.dumps(line)}\n" for line in case.transcript).replace(ROOT, str(root)))
-        environment = {**os.environ, "CLAUDE_PLUGIN_DATA": str(root / "data"), "CLAUDE_PLUGIN_ROOT": str(Path(__file__).resolve().parent.parent), "HOME": str(root / case.home), "XDG_STATE_HOME": str(root / "state"), "UV_CACHE_DIR": UV_CACHE, "HARNESS_CONFIG": str(root / "data" / "user.json")}
-        for name in ("CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_DISABLE_1M_CONTEXT", "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"):
+        environment = {**os.environ, "CLAUDE_PLUGIN_DATA": str(root / "data"), "CLAUDE_PLUGIN_ROOT": str(Path(__file__).resolve().parent.parent), "HOME": str(root), "XDG_STATE_HOME": str(root / "state"), "UV_CACHE_DIR": UV_CACHE, "HARNESS_CONFIG": str(root / "data" / "user.json")}
+        for name in ("CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR"):
             environment.pop(name, None)
         if case.script[0] == "hooks.json":
             environment["CLAUDE_PLUGIN_ROOT"] = str(hooks.parent)
@@ -3282,48 +1722,7 @@ def run_case(case: Case, hooks: Path, /) -> str:
         environment["SHELL"] = case.shell
         if case.project_dir:
             environment["CLAUDE_PROJECT_DIR"] = str(root / case.project_dir)
-        environment.update({key: value.replace(ROOT, str(root)) for key, value in case.env})
         return run_prepared_case(case, hooks, root, environment)
-
-
-def stop_holders(holders: list[subprocess.Popen], /) -> None:
-
-    for holder in holders:
-        holder.kill()
-        holder.wait()
-
-
-def get_holder_start(pid: int, /) -> int:
-
-    return int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[19])
-
-
-def get_holder_tokens(holders: list[subprocess.Popen], /) -> dict[str, str]:
-
-    if not holders:
-        return {}
-
-    return {"@PID@": str(holders[0].pid), "@START@": str(get_holder_start(holders[0].pid))}
-
-
-def fill_holder_tokens(text: str, tokens: dict[str, str], /) -> str:
-
-    for token, value in tokens.items():
-        text = text.replace(token, value)
-
-    return text
-
-
-def start_holders(root: Path, names: tuple[str, ...], /) -> list[subprocess.Popen]:
-
-    holders = []
-    for name in names:
-        path = resolve(root, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as output:
-            holders.append(subprocess.Popen(["sleep", "60"], stdout=output, stderr=output))
-
-    return holders
 
 
 def run_prepared_case(case: Case, hooks: Path, root: Path, environment: dict[str, str], /) -> str:
@@ -3372,29 +1771,6 @@ def linted(name: str, command: str, blocks: bool, text: str = "", /, *, files: t
     return commit(name, command, blocks, text, files=files, git=setup, **options)
 
 
-STARTED_FILE = f"data/turns/{SESSION}.started"
-COMMENTS_FILE = f"data/turns/{SESSION}.comments"
-
-
-def turn_comments(name: str, blocks: bool, text: str = "", /, *, files: tuple[tuple[str, str], ...], setup: tuple[str, ...], marks: tuple[tuple[str, str], ...] = ((STARTED_FILE, "1"),), **options: object) -> Case:
-    options.setdefault("config", {})
-
-    return turn(name, "Done.", blocks, text, files=(*marks, *files), git=setup, **options)
-
-
-TURN_COMMENT_CASES = (
-    turn_comments("turn comments: a comment added by a shell command holds the turn", True, "a.py:1: comment: # why", files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n"))),
-    turn_comments("turn comments: a new untracked javascript file is read", True, "b.js:1: comment: why", files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("b.js", "let a; // why\n"))),
-    turn_comments("turn comments: a repository with no commit is read", True, "a.py:1: comment:", files=(), setup=("git init -q", rewrite("a.py", "x = 1  # why\n"))),
-    turn_comments("turn comments: an old comment in a changed file passes", False, files=(("a.py", "x = 1  # why\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 2  # why\ny = 1\n")), lacks="comment"),
-    turn_comments("turn comments: old comments moved to a new file pass", False, files=(("a.py", "x = 1  # why\ny = 2  # two\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n"), rewrite("b.py", "y = 2  # two\n")), lacks="comment"),
-    turn_comments("turn comments: a file last written before the turn passes", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n"), "touch -d '1 hour ago' a.py"), lacks="comment"),
-    turn_comments("turn comments: the same turn is held once, then only noted", False, "not held", files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n")), marks=((STARTED_FILE, "1"), (COMMENTS_FILE, "1"))),
-    turn_comments("turn comments: another lint rule does not hold the turn", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "def f(a):\n    return a\n")), lacks="untyped"),
-    turn_comments("turn comments: the owner file turns the check off", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n")), config={"lint": {"rules": ["untyped"]}}, lacks="comment"),
-    turn_comments("turn comments: no start mark passes", False, files=(("a.py", "x = 1\n"),), setup=(*LINT_BASE, rewrite("a.py", "x = 1  # why\n")), marks=(), lacks="comment"),
-    Case("turn comments: an owner prompt marks the start of the turn", ("turn.py", "reset"), {"session_id": SESSION, "prompt": "go", "transcript_path": "transcript.jsonl"}, False, config={}, wrote=(STARTED_FILE, "1")),
-)
 LINT_COMMIT_CASES = (
     linted("commit lint: a new javascript comment is refused", COMMIT_COMMAND, True, "a.js:1: comment:", files=(("a.js", "let a; // why\n"),)),
     linted("commit lint: a file split in two keeps its old comments", COMMIT_COMMAND, False, files=(("a.py", "x = 1  # why\ny = 2  # two\n"),), setup=(*LINT_BASE, "rm a.py", rewrite("b.py", "x = 1  # why\n"), rewrite("c.py", "y = 2  # two\n"), "git add -A")),
@@ -3428,25 +1804,6 @@ LINT_COMMIT_CASES = (
 )
 
 
-GATE_SESSION_EDIT = {"tool_name": "Edit", "tool_input": {"file_path": "app.py"}, "transcript_path": "transcript.jsonl", "session_id": SESSION}
-GATE_SESSION_READ = {"tool_name": "Read", "tool_input": {"file_path": "app.py"}, "transcript_path": "transcript.jsonl", "session_id": SESSION}
-GATE_SKILL = '"Harness skill text: harness:code-python'
-GATE_PRIOR_EDIT = ((("skill_gate.py",), GATE_SESSION_EDIT),)
-GATE_PRIOR_READ = ((("skill_gate.py",), GATE_SESSION_READ),)
-SESSION_GATE_CASES = (
-    skill_gate("skill gate: a Read gives one line naming the skill's file, not its text", "app.py", True, "skills/code-python/SKILL.md before editing it", event=READ_APP, lacks="Harness skill text:", context_lacks="with the Skill tool before"),
-    skill_gate("skill gate: a Read of a skill open to the model still points at the Skill tool", "app.py", True, "load harness:code-python with the Skill tool before editing", event=READ_APP, plugin_root="project/plug", files=(("plug/skills/code-python/SKILL.md", "---\nname: code-python\ndescription: d\n---\nBODY\n"),), lacks="Harness skill text:"),
-    skill_gate("skill gate: an over-budget note names the file, not the Skill tool", "app.py", True, "Read ", context_lacks="Skill tool", plugin_root="project/plug", files=(("plug/skills/code-python/SKILL.md", "---\nname: code-python\ndisable-model-invocation: true\n---\nPYBODY " + BIG_BODY + "\n"), ("plug/skills/code-js/SKILL.md", "---\nname: code-js\ndisable-model-invocation: true\n---\nJSBODY " + BIG_BODY + "\n")), config=PY_JS_CONFIG),
-    skill_gate("skill gate: an edit still gives the full text", "app.py", True, "Harness skill text: harness:code-python"),
-    shell_gate("skill gate: a terminal read gives the one line, not the text", "cat app.py", True, "harness:code-python", lacks="Harness skill text:"),
-    shell_gate("skill gate: a command route gives the full text", "aws s3 ls", True, "Harness skill text: harness:aws-cli", config=None),
-    skill_gate("skill gate: two edits in one session give the text once", "app.py", False, event={"session_id": SESSION}, before=GATE_PRIOR_EDIT),
-    skill_gate("skill gate: two Reads in one session give the line once", "app.py", False, event=GATE_SESSION_READ, before=GATE_PRIOR_READ),
-    skill_gate("skill gate: a marker older than the transcript tail still counts", "app.py", False, event={"session_id": SESSION}, before=GATE_PRIOR_EDIT, transcript=(PADDING,)),
-    skill_gate("skill gate: an edit after a Read still gets the full text", "app.py", True, "Harness skill text: harness:code-python", event={"session_id": SESSION}, before=GATE_PRIOR_READ),
-    skill_gate("skill gate: a Read after an edit gives nothing", "app.py", False, event=GATE_SESSION_READ, before=GATE_PRIOR_EDIT),
-    skill_gate("skill gate: a skill loaded with the Skill tool is not given again in a session", "app.py", False, event={"session_id": SESSION}, main=("harness:code-python",)),
-)
 GUARD_AGENT_ASK_CASES = (
     agent_bash("ask text: a sub-agent's package change is told to report it under Open", "pip install x", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
     agent_bash("ask text: a sub-agent's aws write is told to report it under Open", "aws s3 rm s3://b/k", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
@@ -3459,12 +1816,12 @@ GUARD_AGENT_ASK_CASES = (
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run the hook cases: what the guard refuses, when a report goes back, when the Stop hook holds a turn, and what the context hook says.")
+    parser = argparse.ArgumentParser(description="Run the hook cases: what the guard refuses, which commits are refused, what the lint finds, when a skill is given and what a session is told at its start.")
     parser.add_argument("--only", default="", help="run the cases whose name holds this text")
     parser.add_argument("--hooks", type=Path, default=HOOKS, help="the hooks folder to judge")
     parser.add_argument("--threads", type=int, default=JOBS, help="cases at once")
     arguments = parser.parse_args()
-    every = [*COMMIT_CASES, *GUARD_CASES, *GENERIC_CASES, *SPILL_CASES, *WAIT_CASES, *SECRET_CASES, *GATE_CASES, *RESEND_CASES, *GATE_SAVE_CASES, *TURN_CASES, *BUDGET_CASES, *PROGRESS_CASES, *TOKEN_CASES, *SKILL_GATE_CASES, *SESSION_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *PIPEFAIL_CASES, *DELETE_ESCAPE_CASES, *KILL_CASES, *DETACH_CASES, *PGREP_CASES, *OWNERSHIP_CASES, *LINT_CASES, *TURN_COMMENT_CASES, *LINT_COMMIT_CASES]
+    every = [*COMMIT_CASES, *GUARD_CASES, *THROWAWAY_CASES, *SECRET_CASES, *SKILL_GATE_CASES, *GUARD_AGENT_ASK_CASES, *TOOL_CASES, *CONTEXT_CASES, *COMMAND_CASES, *DISPATCH_CASES, *DELETE_ESCAPE_CASES, *LINT_CASES, *LINT_COMMIT_CASES]
     cases = [case for case in every if arguments.only in case.name]
     failures = 0
     with ThreadPoolExecutor(arguments.threads) as pool:

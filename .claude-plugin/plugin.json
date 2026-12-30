@@ -1,5 +1,5 @@
 {
   "name": "harness",
-  "description": "Spec-driven multi-agent work: safety guards, enforced sub-agent reports, and a learning loop",
+  "description": "Stops risky agent actions and keeps the code typed and searchable",
   "license": "Apache-2.0"
 }

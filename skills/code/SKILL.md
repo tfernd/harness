@@ -1,83 +1,33 @@
 ---
 name: code
-description: Rules for code in any language. Load before writing, moving, renaming or reviewing code, and when a comment or vague name is tempting.
+description: The owner's coding standard for any language - types everywhere, no comments, one statement per line so grep works - plus what makes a test worth keeping. Load before a refactor, a large piece of new code, or writing tests.
 ---
 
-# Code
+# Code an AI can read fast
 
-Language rules, given by a hook at your first edit of such a file (the Skill tool cannot load them): `harness:code-python`, `harness:code-js`, `harness:code-html-css`, `harness:code-terraform`,
-`harness:code-shell`, `harness:code-sql`, `harness:code-yaml`, `harness:code-make`, `harness:code-mathematica`. Casing and idiom per language:
-`references/languages.md`. Moving, renaming, splitting or merging code: `references/refactor.md`.
+The next reader is an AI that greps, sees single lines out of context, and opens as few files as it can. Three standards serve it:
 
-## Comments and docstrings
+1. **Types say everything.** Every parameter, return and field has the most exact type the language has. A signature alone tells how to call it, with no need to open the body.
+2. **No comments, no docstrings.** They go stale and cost tokens on every read. The meaning goes in names and types. Only text a machine reads stays (a shebang, a PEP 723 block, a license, a tool directive, the version after a pinned SHA). A commit that adds one in Python or JavaScript is refused; leave old ones alone.
+3. **One statement, one line,** however long. A grep hit then shows the whole signature, call, import or condition. No wrapped arguments, no trailing comma that makes a formatter wrap. A long expression becomes named parts, not more lines. A blank line only separates steps.
 
-- Add no comments, no docstrings and no doc comments (`/** */`, `///`), in any language, however many the file already has. Names,
-  types, small functions and tests carry the meaning, so rename (Naming below), split or type instead. Leave the old ones
-  unless the brief says to remove them. In Python and JavaScript or TypeScript a hook finds new ones, and a commit with one is refused; only
-  where the owner file turns that off (`lint`) do you follow the file's own habit.
-- Match the surrounding code's idiom in everything else.
-- Never a comment about a change: no `# removed X`, `# was Y`, `# now uses Z`, `# moved to`, no commented-out code.
-  The diff and the commit message say it.
-- A missing branch raises with a message (`NotImplementedError`, `throw new Error`). Missing work goes in the
-  project's plan file, never in a TODO comment.
-- A constant's unit and meaning go in its name (`TIMEOUT_SECONDS`), and a test defends its value.
+What follows from them:
 
-## What stays
+- **Names that grep.** One word per concept, the same everywhere. Whole words, with the unit (`timeout_seconds`), `is_` or `has_` for a yes or no. No name so common that searching for it finds everything (`data`, `handle`, `utils`).
+- **Literal strings.** An event, route, key or class name is written whole, never glued from parts, so searching for it finds every use.
+- **One definition, found directly.** No alias, re-export, wrapper that only forwards, or lookup by a computed name. Rename everywhere at once.
+- **Data has a named shape,** never a loose dict or object. Wrong states cannot be written down, so they need no check.
+- **Outside input is checked once,** where it enters, into a typed value. Inside, trust the type. A failure raises with the value in the message; nothing is swallowed.
+- **Small files by topic,** named for what they hold, so the path is already an answer.
 
-Only text a machine reads: a shebang, an encoding line, a PEP 723 block, a license header the project requires, and a
-directive a tool needs (`# type: ignore[...]` only where a language skill allows it, `// @ts-expect-error`,
-`# shellcheck disable=`, `<!-- prettier-ignore -->`, `"use strict"`), and the version comment after a pinned SHA (`uses: owner/action@<sha> # v4.1.0`), which Dependabot and Renovate read.
+In an existing project its formatter and idiom win over standard 3 and over naming; standards 1 and 2 hold for the lines you write.
 
-A docstring a program reads (`__doc__`, an argparse description) is replaced by a string literal in the code.
+## Refactor
 
-## No line wrapping
+A move or rename changes no behaviour and gets its own commit. Script it, then grep for the old name: no hit is left.
 
-A signature, a call and a condition stay on one line, however long, so one grep returns the whole of it. A long
-expression is split into named parts (Compound expressions below), never across lines.
+## Tests
 
-## Naming
-
-Rename before commenting; a comment that restates a name means the name is wrong.
-
-### Functions
-
-| Rule | Bad | Good |
-|---|---|---|
-| A verb phrase saying what it does or returns | `check_weights()` | `is_finite_and_non_zero(weights)`, `raise_if_not_finite(weights)` |
-| A predicate reads as a yes/no question: `is_`, `has_`, `can_` | `valid(user)` | `has_email(user)` |
-| The name shows every side effect | `get_config()` that also writes a file | `read_config()` and `write_default_config()` |
-
-### Variables and constants
-
-| Rule | Bad | Good |
-|---|---|---|
-| Says what it holds | `data`, `result`, `tmp`, `x` | `unpaid_invoices`, `parsed_row` |
-| Carries its unit | `timeout = 30` | `timeout_seconds = 30` |
-| A collection is plural | `user_list`, `file` for many | `users`, `files` |
-| No abbreviations | `cfg`, `btn`, `res` | `config`, `button`, `response` |
-| No negatives | `is_not_disabled` | `is_enabled` |
-
-### Across a codebase
-
-- One word per concept across the codebase.
-- Use the domain's own words, as its owners say them, not a synonym of your own.
-- Names that grep: keep a literal key (a column, a CSS class, a config key) spelled the same at each use, and avoid a name that is a substring of many others.
-
-### Compound expressions
-
-Split a long condition into named parts.
-
-```python
-is_positive = a > 0
-has_label = b != ""
-is_valid = is_positive and has_label and c in allowed
-```
-
-### Renaming
-
-- Rename when the meaning changes. A function that now also deletes is renamed in the same change.
-- A rename alone is a refactor (`references/refactor.md`): no behaviour change in the same commit.
-
-## What no tool checks
-
-Whether a name says enough, is true to the body, and is the domain owners' word: the reviewer reads for these (`harness:review`). Python split statements and missing annotations and new comments and docstrings are checked by the lint hook (`harness:code-python`), as are new comments in JavaScript and TypeScript; other languages are not.
+- Name the bug a test would catch before writing it; with none, do not write it. Few tests, each strict.
+- The expected value comes by another route: by hand, a plain loop, a trusted library, a law. Never from the code under test.
+- Never weaken a test or loosen a tolerance to make a run pass. Dropping one needs its reason in the commit (`* Tests removed: <why>`).

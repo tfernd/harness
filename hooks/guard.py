@@ -13,50 +13,20 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
-import time
 from collections.abc import Callable, Mapping, Set
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-from common import (
-    ASSIGNMENT,
-    JOINING_RUNNERS,
-    OPTION_PREFIXES,
-    REMOTE_RUNNERS,
-    SHELL_VALUE_OPTIONS,
-    SHELLS,
-    Command,
-    find_project,
-    get_git_index,
-    get_git_subcommand,
-    get_inner_segments,
-    get_output_size,
-    is_look_unchanged,
-    get_pending_or_starting_jobs,
-    append_refusal_log,
-    get_scratch,
-    get_shell_string,
-    is_cluster,
-    is_foreground_agent,
-    mark_looked,
-    resolve,
-    skip_options,
-)
+from common import REMOTE_RUNNERS, SHELL_VALUE_OPTIONS, SHELLS, Command, find_project, get_git_index, get_git_subcommand, get_inner_segments, append_refusal_log, get_scratch, get_scratch_folder, is_cluster, resolve, skip_options
 from shell import GLOB_CHARACTERS, LEADING_WORDS, Segment, Word, get_segments
 
 DELETERS = frozenset({"rm", "rmdir", "unlink", "shred", "truncate"})
-CLEAN_TARGETS = frozenset({"clean", "distclean"})
-MAKERS = frozenset({"make", "gmake"})
 INFORMATION_OPTIONS = ("--help", "--version")
 DRY_RUN_OPTIONS = ("--dry-run", "--just-print", "--recon")
 DRY_RUN_LETTER = "n"
 DRY_RUN_VALUE_LETTERS = {"git": "e", "make": "CfIjloW"}
-MAX_SUBSTITUTIONS = 8
-MAX_ENCLOSED_CHARACTERS = 1000
-READ_ONLY_COMMANDS = frozenset("cat ls grep rg sed head tail wc echo printf cd pwd awk sort uniq cut tr true false which test stat du file date [ [[".split())
 UV_VALUE_OPTIONS = frozenset({"--with", "--with-requirements", "--with-editable", "--project", "--directory", "--exclude-newer", "--python", "-p", "--group", "--extra", "--env-file"})
 UV_DENIED = frozenset({"add", "remove", "lock", "sync", "pip", "tool"})
 PUSH_DENIED = frozenset({"--force", "--force-with-lease", "--force-if-includes", "--mirror", "--delete", "--prune"})
@@ -66,7 +36,6 @@ MOVERS = frozenset({"cp", "mv", "ln", "install", "rsync"})
 TARGET_MOVERS = frozenset({"cp", "mv", "ln", "install"})
 IN_PLACE_EDITORS = frozenset({"sed", "perl"})
 TAR_LONG_MODES = {"--extract": "x", "--create": "c", "--append": "r", "--update": "u"}
-PATTERN_COMMANDS = frozenset({"[", "[[", "case", "test"})
 GLOB_PATTERN_OPTIONS = {
     "find": {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-lname", "-ilname", "-regex", "-iregex"},
     "rg": {"-g", "--glob", "--iglob"},
@@ -74,69 +43,15 @@ GLOB_PATTERN_OPTIONS = {
 }
 
 UNEXPANDED = "$`{"
-DECLARERS = frozenset({"export", "readonly", "declare", "typeset", "local"})
 DIRECTORY_CHANGERS = frozenset({"cd", "pushd", "popd"})
 IN_SHELL_RUNNERS = frozenset({"eval", "source", "."})
 BARE_WORD = re.compile(r"[\w./@%+,:=~$-]+")
 
-PIPEFAIL_RULE = "pipefail"
-PIPEFAIL_PREFIX = "set -o pipefail; "
-PIPEFAIL_WORD = "pipefail"
-PIPEFAIL_CHECKS = {
-    "pytest": frozenset(),
-    "make": frozenset(),
-    "tsc": frozenset(),
-    "ruff": frozenset(),
-    "mypy": frozenset(),
-    "pyright": frozenset(),
-    "npm": frozenset({"test", "run"}),
-    "pnpm": frozenset({"test", "run"}),
-    "yarn": frozenset({"test", "run"}),
-    "cargo": frozenset({"test", "build", "check"}),
-    "go": frozenset({"test", "build", "vet"}),
-    "terraform": frozenset({"validate", "plan"}),
-    "dbt": frozenset({"build", "test", "run"}),
-    "gradle": frozenset({"test"}),
-    "git": frozenset({"commit"}),
-    "mvn": frozenset({"test"}),
-}
-WAIT_RULE = "wait"
-DETACH_RULE = "detach"
-DETACH_COMMANDS = frozenset({"nohup", "setsid", "disown"})
-PGREP_RULE = "pgrep_wait"
-PGREP_VALUE_LETTERS = frozenset("dgGPstuUF")
-PGREP_CONSUMERS = frozenset({"kill", "tail"})
-WAIT_COMMAND = "wait"
-DELETE_QUOTE_CHARS = 80
-GIT_PROBE_SECONDS = 2
-MAX_PROBED_OPERANDS = 3
-WAIT_ONLY = "only"
-WAIT_FOLLOWED = "followed"
-WAIT_PEEKERS = frozenset({"pgrep", "ps", "pidof"})
-WAIT_NO_OPS = frozenset({"true", ":", "date"})
-WAIT_PRINTERS = frozenset({"echo", "printf"})
-WAIT_LOOKERS = frozenset({"cat", "tail", "head", "less", "wc", "ls"})
-SHORT_WAIT_SECONDS = 10
-TIMEOUT_SPAN = re.compile(r"(\d+(?:\.\d+)?)([smhd]?)")
-TIMEOUT_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
-WAIT_STRUCTURE = frozenset({"done", "fi", "esac", "for", "if", "case", "select", "}", ")"})
-TASK_OUTPUT_PATH = re.compile(r"/tasks/([A-Za-z0-9_-]+)\.output")
-SPILL_RULE = "spill"
-SPILL_FOLDER = "tool-results"
-SPILL_LINE_LIMIT = 200
-PIPEFAIL_PYTHON_NAMES = frozenset({"python", "python3"})
-PIPEFAIL_TEST_FOLDER = "tests/"
-PIPEFAIL_KEPT_OPTION = "-m"
-EARLY_GREP_OPTION = r"(?![^;&|\n]*?\s(?:-[A-Za-z]*[qlLm]|--quiet|--silent|--max-count|--files-with-matches|--files-without-match))"
-PIPEFAIL_READERS = rf"tail|grep{EARLY_GREP_OPTION}"
-GREP_STAGE = re.compile(r"\|&?[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:\S*/)?grep(?=$|[\s;&|)])")
-PIPE_INTO_READER = re.compile(
-    rf"(?:[ \t]+(?:\d*>&\d+|&?\d*>>?[ \t]*[^\s;&|()<>]+))*[ \t]*\|&?[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:\S*/)?(?:{PIPEFAIL_READERS})(?=$|[\s;&|)])"
-)
-KILL_VALUE_LETTERS = {"pkill": frozenset("uUgGPstF"), "killall": frozenset("suyo")}
-KILL_INFORMATION = frozenset({"V", "h"})
-KILL_INFORMATION_OPTIONS = frozenset({"--help", "--version"})
 ASK_RULE = "packages"
+DELAY_RULE = "delay"
+BLOCKING_CODE = 2
+PATH_DELETERS = frozenset({"rm", "rmdir", "unlink"})
+SCRATCHPAD = "scratchpad"
 CLOUD_RULE = "cloud"
 SECRET_RULE = "secret"
 INSTALLER_RULE = "installer"
@@ -144,48 +59,35 @@ ASK_RULES = (ASK_RULE, CLOUD_RULE, SECRET_RULE, INSTALLER_RULE)
 DBT_RULE = "dbt"
 SNOW_RULE = "snow"
 AGENT_RULE = "agent"
-AGENT_DELETE_RULE = "agent_delete"
 BYPASS_RULE = "bypass"
 GIT_SHORTCUT_RULE = "git_shortcut"
-GENERIC_AGENT_RULE = "generic_agent"
-AGENT_TOOLS = frozenset({"Agent", "Task"})
-GENERIC_AGENT_TYPES = frozenset({"", "general-purpose", "explore", "plan", "claude"})
-REMOTE_RULES = frozenset({"denied", "hidden", "delete", AGENT_DELETE_RULE, BYPASS_RULE, GIT_SHORTCUT_RULE, *ASK_RULES})
+REMOTE_RULES = frozenset({"denied", "delete", BYPASS_RULE, GIT_SHORTCUT_RULE, *ASK_RULES})
 MESSAGES = {
-    GENERIC_AGENT_RULE: "a generic sub-agent (`{what}`) has no role skills, and no hook checks its report. Spawn a named role with `subagent_type`: "
-    "`harness:worker` for a change, `harness:scout` for one fact, `harness:planner` to weigh a plan, `harness:researcher` for outside sources, "
-    "`harness:reviewer`, `harness:designer`, `harness:sage`. Map the generic types: `Explore` becomes `harness:scout`, `Plan` becomes `harness:planner`, "
-    "`general-purpose` or no type becomes `harness:worker`. `fork` (inherits this context), `claude-code-guide` and a project's own named agents run. "
-    "The owner turns this off by setting `guard.block_generic_agents` to false in `~/.config/harness/config.json`.",
-    "delete": "Agents delete nothing. If this must go, give the owner the command in the chat and say why it is needed; the owner runs it. "
-    "Throwaway files stay in `/tmp/harness/<project>/`, which is never cleaned: a fresh run takes a new subfolder.",
-    AGENT_DELETE_RULE: "Sub-agents delete nothing. Leave the file; throwaway files stay in `/tmp/harness/<project>/`, and a fresh run takes a new subfolder.",
+    "delete": "agents delete only their own throwaway files, under `/tmp/harness/<project>/` or the session scratchpad, by a plain path. Anything else is the owner's to delete: "
+    "leave it, and say in your reply what should go, with the exact command.",
     "denied": "`{what}` rewrites history or discards uncommitted work, which is the owner's to run: leave it to them and say so "
     "in your report.",
-    "hidden": "`{what}` runs where the guard cannot read the command (a variable as the command, a shell fed from stdin, a "
-    "string built at run time, or Python's os.system or subprocess). Rewriting history or discarding work is the owner's to "
-    "run and a package change is asked: write the command plainly as its own call.",
     ASK_RULE: "changing packages is the owner's to run, so they are asked first. `uvx`, `uv tool`, `npx`, `bunx` and `dlx` "
     "fetch a tool outside the lock: run the project's own as `uv run --frozen <tool>` or through a package.json script. "
     "`uvx`, `uv tool run`, `npx` and `bunx` run unasked with a release delay (`tool_delay_days`) added.",
-    "delay": "this tool is fetched outside the lock, so the guard added a {days}-day release delay (no release newer than {days} days "
+    DELAY_RULE: "this tool is fetched outside the lock, so the guard added a {days}-day release delay (no release newer than {days} days "
     "is fetched) and let it run. Put the delay flag first yourself, or run the project's own tool, to skip this note.",
     CLOUD_RULE: "`{what}` writes to an AWS account, and that cannot be undone from this session, so the owner is asked first: run it "
-    "yourself, or have the owner approve it. Reads (`describe-`, `list-`, `get-`, `s3 ls`) run freely; see `harness:aws-cli`.",
+    "yourself, or have the owner approve it. Reads (`describe-`, `list-`, `get-`, `s3 ls`) run freely; see `harness:cloud`.",
     SECRET_RULE: "`{what}` reads or prints a credential (a key, a token, a `.env` file, Terraform state or an environment dump), and what it "
     "shows stays in this session's transcript, so the owner is asked first: have the owner approve it, or work from names only (`.env.example`, "
     "`aws configure list`, `terraform output -json` without the values). The owner turns the question off by setting `guard.ask_secrets` to false "
-    "in `~/.config/harness/config.json`; see `harness:aws-cli`.",
+    "in `~/.config/harness/config.json`; see `harness:cloud`.",
     DBT_RULE: "`{what}` runs dbt against a target that is not a dev one, and a shared warehouse is the owner's to change: run it "
     "with `--target dev`, or ask the owner for their word in this job. The owner gives it by listing the target under "
     "`guard.dbt_dev_targets`, or by setting `guard.block_dbt_targets` to false, in `~/.config/harness/config.json`. `dbt parse`, "
-    "`compile`, `ls`, `debug`, `deps` and `docs generate` run on any target; see `harness:code-sql`.",
+    "`compile`, `ls`, `debug`, `deps` and `docs generate` run on any target; see `harness:sql`.",
     SNOW_RULE: "`{what}`: a write to Snowflake, or any use of a production connection, is the owner's to run or approve. Do not "
     "rephrase it. Put the SQL in a file in `/tmp/harness/<project>/`, name the exact `snow` command and what it changes, and say so in your "
     "report. The owner runs it, or sets `guard.block_snow` to false in `~/.config/harness/config.json`. Reads (`select`, `show`, "
     "`describe`, `list`) on a non-production connection run freely. A sandbox connection runs writes freely: its name holds `sandbox`, or the "
     "owner lists it under `guard.snow_sandbox_connections` in `~/.config/harness/config.json`; even there `DROP` or `CREATE OR REPLACE` of a "
-    "database or schema, `EXECUTE` and any `prod` connection stay with the owner. See `harness:snowflake-cli`.",
+    "database or schema, `EXECUTE` and any `prod` connection stay with the owner. See `harness:sql`.",
     INSTALLER_RULE: "`{what}` runs code that nobody has read, so the owner is asked first: download it to a file in `/tmp/harness/<project>/`, read it, "
     "then run that file, or have the owner approve the pipe.",
     AGENT_RULE: "`{what}` writes to a repository or its history, and a sub-agent never runs a git or gh command that writes. Do not "
@@ -196,48 +98,7 @@ MESSAGES = {
     BYPASS_RULE: "`{what}` starts Claude Code with its permission checks off, and no session or sub-agent turns them off: the owner decides what runs "
     "unasked. Name the tools the run needs with `--allowedTools` (for example `--allowedTools Bash,Read`), or use `--permission-mode acceptEdits` "
     "or the default mode.",
-    DETACH_RULE: "this command detaches a job from the tool call (`&`, `nohup`, `setsid` or `disown`), so the task Claude Code tracks is only the wrapper and its "
-    "notification fires while the job still runs. Run the job itself as the Bash command with `run_in_background: true` (no `&`, no `nohup`), so the task "
-    "notification fires when the job exits, then end the turn. Parallel steps joined in one call are fine when a bare `wait` follows every `&`.",
-    PGREP_RULE: "`pgrep -f <pattern>` inside a wait (a loop condition or body, or `$(...)` feeding `tail --pid=` or `kill`) matches its own shell, because the shell "
-    "Claude Code runs holds the whole command text, and a `sh -c '... pgrep -f pat ...'` wrapper holds the pattern too, so the wait never ends. Wait on the PID "
-    "you got when you started the job (`tail --pid=PID`), or on a done file the job writes (`until [ -f done ]`), or run the job with `run_in_background: true` "
-    "and end the turn. `pgrep -af <pattern>` on its own, to look, runs.",
-    "glob": "this glob matches no file from {folder}, so zsh fails with 'no matches found'. cd to the right folder, or use "
-    "`rg --files -g '{pattern}'` or `git ls-files`.",
-    "pattern": "an unquoted glob in a pattern position (--include, -name, -g) was quoted so the tool gets the pattern, not zsh's "
-    "expansion; an unquoted word starting with `=` was quoted too, since zsh expands it to a command's path.",
-    "repo": "the guard lets this call pass, but project files change with the Write tool (new file) or Edit (change); a shell "
-    "redirect, tee, sed -i, cp or mv belongs under `/tmp/harness/<project>/`.",
-    "search": "a search that starts at `/`, `~` or a whole system or home folder walks the entire disk and runs for minutes, mostly "
-    "finding nothing. Ask for the thing directly: `command -v tsc` for a tool on PATH, `ls node_modules/.bin` for a project tool, "
-    "`rg --files -g '<name>'` inside the project. If a wider look is needed, start at the project folder or add `-maxdepth 3`.",
-    "pkill": "`pkill -f`, `pkill` without `-x` and `killall -r` match a pattern against every process, and a broad pattern kills "
-    "unrelated ones (`pkill -f cat` matched \"Applications\" and closed every app). Find the process with `pgrep -x <name>` (or "
-    "`pgrep -af <pattern>` to look), then `kill <pid>`. `kill <pid>` and `pkill -x <name>` run.",
-    PIPEFAIL_RULE: "this command pipes a test, check, build or `git commit` into `tail` or `grep`, where the exit code is the last command's "
-    "and a failed run or a refused commit looks like a pass, so `set -o pipefail; ` was put in front and the call ran. Write it yourself to skip this note.",
-    SPILL_RULE: "this file is a saved tool output, and a Read with no `limit` pulls all of it into the context, so the call was capped at "
-    "{lines} lines. Page with `offset` and `limit`, or search it with `rg` first. Pass a `limit` yourself to skip this note.",
 }
-WAIT_MESSAGE = "background job {task_id} of this session is still running and its task notification wakes you when it exits, so a call that only waits spends a turn for nothing. End the turn now with no tool call. To wait on something that is not that job, send the same command with `run_in_background: true`. A job that never exits by itself (a server, a watcher) sends no notice: go on with the work and stop it with TaskStop before reporting."
-WAIT_LOOP_MESSAGE = "a foreground call that waits for a condition is cut by Claude Code's foreground timeout and then sent again, and no job of yours is running that would wake you. Send the same command with `run_in_background: true` and end the turn with no tool call: the task notification wakes you when the condition is met. To see a process you just stopped go away, `timeout 10 tail --pid=PID -f /dev/null` passes (30 s at most)."
-WAIT_FOLLOWED_NOTE = " This call also holds work after the wait: that work goes in its own call once the notification arrives, or send the whole command with `run_in_background: true`."
-WAIT_LOOK_MESSAGE = "you already looked at the output of job {task_id}, it is still running and its output has not changed since. The next look is allowed once it has grown. Until then end the turn with no tool call: the task notification wakes you when the job exits, and after it every read is allowed."
-PATTERN_REFUSAL = (
-    "this unquoted glob, or word starting with `=`, would be expanded by zsh first, and the guard could not quote it safely. "
-    "Quote it (`--include='*.py'`), or use `rg -g '*.py'`."
-)
-HOME_WORDS = frozenset({"~", "$HOME", "${HOME}"})
-HOME_PARENTS = frozenset({"home", "Users"})
-WIDE_SEARCHERS = frozenset({"find", "fd", "rg"})
-SEARCH_DEPTH_LIMIT = 3
-FIND_EXPRESSION_STARTS = frozenset({"(", "!", ")", ","})
-DEPTH_OPTIONS = {"find": frozenset({"-maxdepth"}), "fd": frozenset({"-d", "--max-depth"}), "rg": frozenset({"-d", "--max-depth", "--maxdepth"})}
-FD_VALUE_OPTIONS = frozenset({"-d", "--max-depth", "-e", "--extension", "-E", "--exclude", "-t", "--type", "-c", "--color", "-j", "--threads", "-S", "--size", "--search-path"})
-RG_VALUE_OPTIONS = frozenset({"-g", "--glob", "--iglob", "-e", "--regexp", "-f", "--file", "-t", "--type", "-T", "--type-not", "-m", "--max-count", "-A", "-B", "-C", "-d", "--max-depth", "--maxdepth", "-j", "--threads", "-M", "-r", "--replace", "--sort", "--sortr"})
-SOFT_RULES = ("pattern", "repo", "delay", PIPEFAIL_RULE)
-NOTED_RULES = ("repo",)
 
 
 class Policy(NamedTuple):
@@ -252,9 +113,9 @@ class Policy(NamedTuple):
     block_dbt: bool = False
     dbt_dev_targets: tuple[str, ...] = ()
     block_snow: bool = False
-    block_generic_agents: bool = False
     snow_sandbox_connections: tuple[str, ...] = ()
     is_agent: bool = False
+    is_remote: bool = False
 
 
 def get_delay_days(value: object, /) -> int:
@@ -283,7 +144,6 @@ def get_policy(cwd: str, /) -> Policy:
         block_dbt=guard.get("block_dbt_targets") is not False,
         dbt_dev_targets=get_names(guard.get("dbt_dev_targets")),
         block_snow=guard.get("block_snow") is not False,
-        block_generic_agents=guard.get("block_generic_agents") is not False,
         snow_sandbox_connections=get_names(guard.get("snow_sandbox_connections")),
     )
 
@@ -313,17 +173,36 @@ def has_dry_run(name: str, arguments: list[str], /) -> bool:
     return has_long_option(operands, DRY_RUN_OPTIONS) or any(DRY_RUN_LETTER in letters for letters in clusters)
 
 
-def is_delete(command: Command, /) -> bool:
+def is_throwaway(path: str, directory: str | None, policy: Policy, /) -> bool:
+
+    if policy.is_remote or not policy.root or any(character in path for character in UNEXPANDED) or path.startswith("~") or not (os.path.isabs(path) or directory):
+        return False
+    parts = Path(os.path.normpath(os.path.join(directory or "/", path))).parts
+    named = next((index for index, part in enumerate(parts) if any(character in part for character in GLOB_CHARACTERS)), len(parts))
+    if named < len(parts) - 1:
+        return False
+    real = Path(os.path.realpath(Path(*parts[: named]).parent if named == len(parts) else Path(*parts[:named]))) / parts[-1]
+    scratch, below = get_scratch_folder(Path(policy.root)).parts, real.parts
+    if below[: len(scratch)] == scratch:
+        return len(below) >= len(scratch) + (1 if named == len(parts) else 2)
+    is_session_folder = len(below) > 3 and below[1] == "tmp" and below[2] == f"claude-{os.getuid()}"
+
+    return is_session_folder and SCRATCHPAD in below[3:-1]
+
+
+def is_delete(command: Command, directory: str | None, policy: Policy, /) -> bool:
     arguments = [word.text for word in command.arguments]
     name = os.path.basename(command.name)
     if name == "busybox" and arguments:
-        return is_delete(Command(arguments[0], command.arguments[1:]))
+        return is_delete(Command(arguments[0], command.arguments[1:]), directory, policy)
     if name in DELETERS:
-        return not has_long_option(arguments, INFORMATION_OPTIONS)
+        end = arguments.index("--") if "--" in arguments else len(arguments)
+        paths = [*(argument for argument in arguments[:end] if not argument.startswith("-")), *arguments[end + 1 :]]
+        is_own = bool(paths) and name in PATH_DELETERS and all(is_throwaway(path, directory, policy) for path in paths)
+
+        return not is_own and not has_long_option(arguments, INFORMATION_OPTIONS)
     if name == "find":
         return "-delete" in arguments
-    if name in MAKERS:
-        return bool(CLEAN_TARGETS & set(arguments)) and not has_dry_run("make", arguments)
 
     return name == "git" and get_git_subcommand(arguments) == "clean" and not has_dry_run("git", arguments[get_git_index(arguments) + 1 :])
 
@@ -1381,51 +1260,6 @@ def get_agent_label(command: Command, /) -> str:
 
 
 
-LOOSE_WORD = re.compile(r"[^\s;&|(){}<>'\"`,\[\]]+")
-LOOSE_SEPARATOR = re.compile(r"&&|\|\||[;\n|&]")
-LOOSE_NAMES = frozenset({"git", "pip", "pip3", "uv", *TOOL_RUNNERS, *PACKAGE_CHANGES})
-LITERAL_ASSIGNMENT = re.compile(r"(?:^|(?<=[\s;&|(]))([A-Za-z_][A-Za-z0-9_]*)=(?:'([^']*)'|\"([^\"$`\\]*)\"|([^\s;&|()<>'\"`$\\]*))")
-SUBSTITUTION_START = re.compile(r"\$\((?!\()|`")
-BRACED_PARAMETER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-PARAMETER = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
-PYTHON_DELETES = re.compile(r"(?:\bos\.(?:remove|unlink|rmdir|removedirs)|\bshutil\.rmtree|\.unlink|\.rmdir|\brmtree)\s*\(")
-PYTHON_HEREDOC = re.compile(r"\bpython[\d.]*\b[^\n]*?<<-?[ \t]*['\"]?(\w+)['\"]?[^\n]*\n(.*?)(?:\n[ \t]*\1[ \t]*(?:\n|$)|\Z)", re.S)
-PYTHON_RUNNERS = re.compile(r"\b(?:os\.(?:system|popen|exec\w*|spawn\w*)|subprocess\.\w+|pty\.spawn)\s*\(")
-SHELL_NAMES = "|".join(sorted(SHELLS))
-SHELL_HEREDOC = re.compile(rf"\b(?:{SHELL_NAMES})\b[^\n]*?<<-?[ \t]*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n[ \t]*\1[ \t]*(?:\n|$)", re.S)
-SHELL_HERESTRING = re.compile(rf"\b(?:{SHELL_NAMES})\b[^\n|;&]*?<<<[ \t]*(?:'([^']*)'|\"((?:[^\"\\]|\\.)*)\"|(\S+))")
-STAND_IN_NAMES = ("git", "python", "uv", *(name for name in PACKAGE_CHANGES if name not in BARE_INSTALLERS))
-
-
-def get_owner_label(command: Command, directory: str | None, policy: Policy, /) -> str:
-
-    denied = get_denied(command, directory) or (get_agent_label(command) if policy.is_agent else "")
-    if denied:
-        return denied
-    is_asked = policy.ask_packages and is_package_change(command, policy.root)
-
-    return " ".join([os.path.basename(command.name), *(word.text for word in command.arguments[:2])]) if is_asked else ""
-
-
-def find_loose_command(text: str, policy: Policy, /) -> str:
-
-    for line in LOOSE_SEPARATOR.split(text):
-        words = LOOSE_WORD.findall(line)
-        for index, word in enumerate(words):
-            name = os.path.basename(word)
-            if name in LOOSE_NAMES or name.startswith("python"):
-                label = get_owner_label(Command(name, [Word(following, False) for following in words[index + 1 :]]), None, policy)
-                if label:
-                    return label
-
-    return ""
-
-
-def get_assigned_values(text: str, /) -> dict[str, str]:
-
-    return {match.group(1): next(group for group in match.groups()[1:] if group is not None) for match in LITERAL_ASSIGNMENT.finditer(text)}
-
-
 def is_stdin_shell(arguments: list[str], /) -> bool:
 
     index = 0
@@ -1436,209 +1270,6 @@ def is_stdin_shell(arguments: list[str], /) -> bool:
     index += 1 if arguments[index : index + 1] == ["--"] else 0
 
     return index >= len(arguments) or arguments[index] == "-"
-
-
-def get_enclosed(text: str, start: int, /) -> str:
-
-    depth = 1
-    index = start
-    stop = min(len(text), start + MAX_ENCLOSED_CHARACTERS)
-    while index < stop and depth:
-        depth += {"(": 1, ")": -1}.get(text[index], 0)
-        index += 1
-
-    return text[start : index - 1 if depth == 0 else index]
-
-
-def get_python_calls(code: str, /) -> list[str]:
-
-    return [get_enclosed(code, match.end()) for match in PYTHON_RUNNERS.finditer(code)]
-
-
-def get_substitutions(text: str, /) -> list[str]:
-
-    substitutions: list[str] = []
-    for match in SUBSTITUTION_START.finditer(text):
-        if len(substitutions) == MAX_SUBSTITUTIONS:
-            break
-        is_backtick = match.group(0) == "`"
-        end = text.find("`", match.end()) if is_backtick else -1
-        substitutions.append(text[match.end() : end if end >= 0 else len(text)] if is_backtick else get_enclosed(text, match.end()))
-
-    return substitutions
-
-
-def get_stdin_scripts(text: str, /) -> list[str]:
-
-    bodies = [match.group(2) for match in SHELL_HEREDOC.finditer(text)]
-    strings = [next(group for group in match.groups() if group is not None) for match in SHELL_HERESTRING.finditer(text)]
-
-    return bodies + strings
-
-
-def get_python_code(words: list[str], /) -> str:
-
-    for index, word in enumerate(words):
-        if not os.path.basename(word).startswith("python"):
-            continue
-        rest = words[index + 1 :]
-        position = 0
-        while position < len(rest) and rest[position].startswith("-") and rest[position] != "-c":
-            position += 1
-        if rest[position : position + 1] == ["-c"] and position + 1 < len(rest):
-            return rest[position + 1]
-
-    return ""
-
-
-def fill_parameters(text: str, values: dict[str, str], /) -> str:
-
-    return PARAMETER.sub(lambda match: values.get(match.group(1), match.group(0)), text)
-
-
-def get_name_heads(text: str, values: dict[str, str], /) -> list[str]:
-
-    filled = fill_parameters(text, values)
-
-    return get_substitutions(filled) or [values[name] for name in BRACED_PARAMETER.findall(text) if name in values]
-
-
-def is_variable_delete(command: Command, text: str, /) -> bool:
-
-    if "$" not in command.name and "`" not in command.name:
-        return False
-    values = get_assigned_values(text)
-    words = fill_parameters(command.name, values).split()
-    arguments = [Word(fill_parameters(word.text, values), word.is_glob, word.is_equals_start) for word in command.arguments]
-    if words and "$" not in words[0] and "`" not in words[0]:
-        return is_delete(Command(words[0], [*(Word(word, False) for word in words[1:]), *arguments]))
-    heads = get_name_heads(text, values)
-
-    return any(os.path.basename(word) in DELETERS for head in heads for word in LOOSE_WORD.findall(head))
-
-
-def is_python_delete(command: Command, text: str, /) -> bool:
-
-    words = [command.name, *(word.text for word in command.arguments)]
-    if not any(os.path.basename(word).startswith("python") for word in words):
-        return False
-    code = get_python_code(words)
-    scripts = [code] if code else [match.group(2) for match in PYTHON_HEREDOC.finditer(text)]
-
-    return any(PYTHON_DELETES.search(script) for script in scripts)
-
-
-def get_variable_command(command: Command, text: str, policy: Policy, /) -> str:
-
-    values = get_assigned_values(text)
-    words = [fill_parameters(word, values) for word in (command.name, *(word.text for word in command.arguments))]
-    if PARAMETER.search(words[0]):
-        labels = (get_owner_label(Command(stand_in, command.arguments), None, policy) for stand_in in STAND_IN_NAMES)
-        return next((label for label in labels if label), "")
-    if "$" in words[0] or "`" in words[0]:
-        tail = " ".join(words[1:])
-        heads = get_name_heads(text, values)
-        return next(filter(None, (find_loose_command(f"{head} {tail}", policy) for head in heads)), "")
-    resolved = " ".join(words).split()
-
-    return get_owner_label(Command(resolved[0], [Word(word, False) for word in resolved[1:]]), None, policy) if resolved else ""
-
-
-def get_hidden_command(command: Command, text: str, policy: Policy, /) -> str:
-
-    name = os.path.basename(command.name)
-    arguments = [word.text for word in command.arguments]
-    if "$" in command.name or "`" in command.name:
-        return get_variable_command(command, text, policy)
-    if name in SHELLS and not get_shell_string(arguments) and is_stdin_shell(arguments):
-        scripts = get_stdin_scripts(text)
-        return next(filter(None, (find_script_command(script, policy) for script in scripts)), "") if scripts else find_loose_command(text, policy)
-    calls = get_python_calls(get_python_code([command.name, *arguments]))
-
-    return next(filter(None, (find_loose_command(call, policy) for call in calls)), "")
-
-
-def find_script_command(script: str, policy: Policy, /) -> str:
-
-    findings = new_findings()
-    find_breaches(get_segments(script), None, False, policy, findings, script)
-
-    return next(iter(findings.denied + findings.hidden), "") or next(
-        (label for segment in get_segments(script) if (label := get_owner_label(resolve(segment), None, policy))), ""
-    )
-
-
-def is_failing_glob(text: str, directory: str | None, may_have_written: bool, /) -> bool:
-
-    if may_have_written or any(character in text for character in UNEXPANDED) or (directory is None and not is_absolute(text)):
-        return False
-
-    return next(glob.iglob(resolve_path(text, directory or ""), recursive=True), None) is None
-
-
-def get_pattern_globs(command: Command, /) -> list[str]:
-
-    name = os.path.basename(command.name)
-    if name in PATTERN_COMMANDS:
-        return []
-    pattern_options = GLOB_PATTERN_OPTIONS.get(name, set())
-    patterns: list[str] = []
-    for index, word in enumerate(command.arguments):
-        is_pattern = index > 0 and command.arguments[index - 1].text in pattern_options
-        is_after_separator = any(earlier.text == "--" for earlier in command.arguments[:index])
-        if word.is_glob and (is_pattern or (word.text.startswith("-") and not is_after_separator)):
-            patterns.append(word.text)
-
-    return patterns
-
-
-def get_equals_words(command: Command, /) -> list[str]:
-
-    return [word.text for word in command.arguments if word.is_equals_start]
-
-
-def get_failing_globs(command: Command, directory: str | None, may_have_written: bool, /) -> list[str]:
-
-    name = os.path.basename(command.name)
-    if name in PATTERN_COMMANDS:
-        return []
-    is_declarer = name in DECLARERS
-    patterns = get_pattern_globs(command)
-    failing: list[str] = []
-    for word in command.arguments:
-        is_judged = word.is_glob and not (is_declarer and ASSIGNMENT.match(word.text)) and word.text not in patterns
-        if is_judged and is_failing_glob(word.text, directory, may_have_written):
-            failing.append(word.text)
-
-    return failing
-
-
-def quote_glob(text: str, /) -> str:
-
-    if text.startswith("-") and "=" in text:
-        option, _, value = text.partition("=")
-        return f"{option}='{value}'"
-
-    return f"'{text}'"
-
-
-def get_glob_fix(command: str, words: list[str], cwd: str | None, policy: Policy, /) -> str:
-
-    fixed = command
-    for text in dict.fromkeys(words):
-        if text.startswith("~") or any(character in text for character in "'\"$`\\"):
-            return ""
-        pattern = rf"(?<!\S){re.escape(text)}(?![^\s;|&)])"
-        if len(re.findall(pattern, fixed)) != words.count(text):
-            return ""
-        fixed = re.sub(pattern, lambda _: quote_glob(text), fixed)
-    breaches = find_command_breaches(fixed, cwd, policy, is_background=False)
-    if fixed == command or "glob" in breaches or "pattern" in breaches:
-        return ""
-
-    return fixed
-
-
 
 
 def resolve_path(path: str, cwd: str, /) -> str:
@@ -1657,59 +1288,6 @@ def expand_path(path: str, cwd: str, /) -> list[str]:
     matches = glob.glob(absolute) if any(character in absolute for character in GLOB_CHARACTERS) else []
 
     return matches or [absolute]
-
-
-def is_under(path: str, folder: str, /) -> bool:
-
-    return path == folder or path.startswith(folder + os.sep)
-
-
-def is_repo_write(path: str, policy: Policy, /) -> bool:
-
-    return bool(policy.scratch) and is_under(path, policy.root) and not is_under(path, policy.scratch)
-
-
-def is_wide_path(word: str, /) -> bool:
-
-    if word.rstrip("/") in HOME_WORDS:
-        return True
-    parts = [part for part in word.split("/") if part]
-
-    return word.startswith("/") and (len(parts) <= 1 or (len(parts) == 2 and parts[0] in HOME_PARENTS))
-
-
-def get_depth_limit(arguments: list[str], options: Set[str], /) -> int | None:
-
-    for index, argument in enumerate(arguments):
-        name, _, inline = argument.partition("=")
-        value = inline or (arguments[index + 1] if index + 1 < len(arguments) else "")
-        if name in options and value.isdigit():
-            return int(value)
-
-    return None
-
-
-def get_search_paths(name: str, arguments: list[str], /) -> list[str]:
-
-    if name == "find":
-        start = next((index for index, argument in enumerate(arguments) if not argument.startswith("-")), len(arguments))
-        end = next((index for index in range(start, len(arguments)) if arguments[index].startswith("-") or arguments[index] in FIND_EXPRESSION_STARTS), len(arguments))
-        return arguments[start:end]
-    positionals = get_positionals(arguments, FD_VALUE_OPTIONS if name == "fd" else RG_VALUE_OPTIONS)
-    has_pattern_option = any(argument in ("-e", "--regexp", "-f", "--file", "--files") for argument in arguments)
-
-    return positionals if name == "rg" and has_pattern_option else positionals[1:]
-
-
-def is_wide_search(command: Command, /) -> bool:
-
-    name = os.path.basename(command.name)
-    arguments = [word.text for word in command.arguments]
-    if name not in WIDE_SEARCHERS:
-        return False
-    depth = get_depth_limit(arguments, DEPTH_OPTIONS[name])
-
-    return any(is_wide_path(path) for path in get_search_paths(name, arguments)) and (depth is None or depth > SEARCH_DEPTH_LIMIT)
 
 
 def get_positional(arguments: list[str], /) -> list[str]:
@@ -1760,16 +1338,6 @@ def get_destination(name: str, arguments: list[str], /) -> list[str]:
     positional = get_positional(arguments)
 
     return positional[-1:] if len(positional) >= 2 else []
-
-
-def get_moved_sources(name: str, arguments: list[str], /) -> list[str]:
-
-    if name != "mv":
-        return []
-    destination = get_destination(name, arguments)
-    sources = [argument for argument in get_positional(arguments) if argument not in destination]
-
-    return sources
 
 
 def get_curl_outputs(arguments: list[str], /) -> list[str]:
@@ -1864,11 +1432,6 @@ def get_directory_after(command: Command, is_grouped: bool, directory: str | Non
 
 
 
-class Scope(NamedTuple):
-
-    text: str
-
-
 def get_words_pattern(words: list[str], /) -> str:
 
     spellings: list[str] = []
@@ -1884,18 +1447,9 @@ def get_words_pattern(words: list[str], /) -> str:
     return r"(?:^|(?<=[\s;&|(){}`]))" + r"[ \t]+".join(spellings) + r"(?=$|[\s;&|)}<>`])"
 
 
-class MissingGlob(NamedTuple):
-
-    pattern: str
-    folder: str
-
-
 class Findings(NamedTuple):
 
-    missing_globs: list[MissingGlob]
-    pattern_globs: list[str]
     denied: list[str]
-    hidden: list[str]
     cloud: list[str]
     installer: list[str]
     delayed: list[DelayRun]
@@ -1906,7 +1460,6 @@ class Findings(NamedTuple):
     bypass: list[str]
     git_shortcut: list[str]
     deletes: list[str]
-    delete_words: list[list[str]]
 
 
 def new_findings() -> Findings:
@@ -1914,227 +1467,55 @@ def new_findings() -> Findings:
     return Findings(*([] for _ in Findings._fields))
 
 
-def has_detach_command(segment: Segment, /) -> bool:
+def find_breaches(segments: list[Segment], cwd: str | None, policy: Policy, findings: Findings, /) -> list[str]:
 
-    command = resolve(segment)
-    prefix = segment.words[: len(segment.words) - len(command.arguments)]
-
-    return any(os.path.basename(word.text) in DETACH_COMMANDS for word in prefix)
-
-
-def is_waiting_segment(segment: Segment, /) -> bool:
-
-    return resolve(segment).name == WAIT_COMMAND
-
-
-def has_detach(segments: list[Segment], /) -> bool:
-
-    has_detach_word = any(has_detach_command(segment) for segment in segments)
-    waits = [index for index, segment in enumerate(segments) if is_waiting_segment(segment)]
-    is_unwaited = any(segment.is_detached and not any(wait > index for wait in waits) for index, segment in enumerate(segments))
-
-    return has_detach_word or is_unwaited
-
-
-def is_pgrep_full(segment: Segment, /) -> bool:
-
-    command = resolve(segment)
-    if os.path.basename(command.name) != "pgrep":
-        return False
-    arguments = [word.text for word in command.arguments]
-    letters: set[str] = set()
-    for argument in arguments:
-        if is_cluster(argument):
-            for letter in argument[1:]:
-                letters.add(letter)
-                if letter in PGREP_VALUE_LETTERS:
-                    break
-
-    return ("f" in letters or "--full" in arguments) and "x" not in letters and "--exact" not in arguments
-
-
-def is_substitution_consumer(segment: Segment, /) -> bool:
-
-    command = resolve(segment)
-    is_consumer = os.path.basename(command.name) in PGREP_CONSUMERS
-    is_fed = any("$" in word.text for word in command.arguments)
-
-    return is_consumer and is_fed and not segment.in_group
-
-
-def has_pgrep_wait(segments: list[Segment], /) -> bool:
-
-    is_in_loop = any(segment.in_loop and is_pgrep_full(segment) for segment in segments)
-    for index, segment in enumerate(segments):
-        if not is_substitution_consumer(segment):
-            continue
-        start = index
-        while start > 0 and segments[start - 1].in_group:
-            start -= 1
-        peekers = [earlier for earlier in segments[start:index] if os.path.basename(resolve(earlier).name) in WAIT_PEEKERS]
-        if peekers and is_pgrep_full(peekers[-1]):
-            return True
-
-    return is_in_loop
-
-
-def find_breaches(
-    segments: list[Segment], cwd: str | None, judges_globs: bool, policy: Policy, findings: Findings, text: str, /, *, scope: Scope | None = None
-) -> list[str]:
-
-    breaches: list[str] = []
     installers = find_installers(segments) if policy.ask_installers else []
     findings.installer.extend(installers)
-    breaches.extend([INSTALLER_RULE] if installers else [])
-    breaches.extend([DETACH_RULE] if has_detach(segments) else [])
-    breaches.extend([PGREP_RULE] if has_pgrep_wait(segments) else [])
+    breaches = [INSTALLER_RULE] if installers else []
     directory = cwd
-    may_have_written = False
     for segment in segments:
         command = resolve(segment)
-        globs = (judges_globs, may_have_written)
-        breaches.extend(get_command_breaches(segment, command, directory, globs, scope, findings, policy, text))
-        name = os.path.basename(command.name)
-        inner_judges = judges_globs and not (name in SHELLS and name != "zsh") and name not in JOINING_RUNNERS
-        is_remote = name in REMOTE_RUNNERS
-        inner = find_breaches(get_inner_segments(command), None if is_remote else directory, inner_judges, policy, findings, text)
+        breaches.extend(get_command_breaches(segment, command, directory, findings, policy))
+        is_remote = os.path.basename(command.name) in REMOTE_RUNNERS
+        inner = find_breaches(get_inner_segments(command), None if is_remote else directory, policy._replace(is_remote=policy.is_remote or is_remote), findings)
         breaches.extend(rule for rule in inner if not is_remote or rule in REMOTE_RULES)
-        may_have_written = may_have_written or name not in READ_ONLY_COMMANDS or bool(get_written_words(segment, command, directory))
         directory = get_directory_after(command, segment.in_group, directory)
 
     return [rule for rule in MESSAGES if rule in breaches]
 
 
-def find_command_breaches(command: str, cwd: str | None, policy: Policy, /, *, is_background: bool = False, findings: Findings | None = None) -> list[str]:
+def find_command_breaches(command: str, cwd: str | None, policy: Policy, /, *, findings: Findings | None = None) -> list[str]:
 
-    is_zsh = os.path.basename(os.environ.get("SHELL") or "") == "zsh"
-    collected = findings if findings is not None else new_findings()
-
-    return find_breaches(get_segments(command), cwd, is_zsh, policy, collected, command, scope=Scope(command))
+    return find_breaches(get_segments(command), cwd, policy, findings if findings is not None else new_findings())
 
 
-def get_command_breaches(
-    segment: Segment, command: Command, directory: str | None, globs: tuple[bool, bool], scope: Scope | None, findings: Findings, policy: Policy, text: str, /
-) -> list[str]:
+def get_command_breaches(segment: Segment, command: Command, directory: str | None, findings: Findings, policy: Policy, /) -> list[str]:
 
-    words = get_written_words(segment, command, directory)
-    written = get_written_paths(words, directory)
-    arguments = [word.text for word in command.arguments]
-    moved = get_written_paths(get_moved_sources(os.path.basename(command.name), arguments), directory)
-    is_unknown_write = bool(policy.scratch) and directory is None and not all(is_absolute(word) for word in words)
-    is_deleting = is_delete(command) or is_variable_delete(command, text) or is_python_delete(command, text)
-    missing = get_failing_globs(command, directory, globs[1]) if globs[0] else []
-    patterns = [*get_pattern_globs(command), *get_equals_words(command)] if globs[0] else []
-    findings.missing_globs.extend(MissingGlob(text, directory or "an unknown folder") for text in missing)
-    findings.pattern_globs.extend(patterns)
-    denied = get_denied(command, directory)
-    hidden = get_hidden_command(command, text, policy)
-    cloud = get_cloud_label(command) if policy.ask_cloud else ""
-    findings.cloud.extend([cloud] if cloud else [])
-    dbt = get_dbt_label(segment, command, policy) if policy.block_dbt else ""
-    snow = get_snow_label(segment, command, directory, policy) if policy.block_snow else ""
-    secret = get_secret_label(segment, command) if policy.ask_secrets else ""
-    findings.secret.extend([secret] if secret else [])
-    findings.dbt.extend([dbt] if dbt else [])
-    findings.snow.extend([snow] if snow else [])
-    agent = get_agent_label(command) if policy.is_agent else ""
-    findings.agent.extend([agent] if agent else [])
-    bypass = get_bypass_label(command)
-    findings.bypass.extend([bypass] if bypass else [])
-    git_shortcut = get_git_shortcut_label(command)
-    findings.git_shortcut.extend([git_shortcut] if git_shortcut else [])
-    findings.denied.extend([denied] if denied else [])
-    findings.deletes.extend([" ".join(word.text for word in segment.words)] if is_deleting else [])
-    findings.delete_words.extend([[word.text for word in segment.words]] if is_deleting else [])
-    findings.hidden.extend([hidden] if hidden else [])
     is_asked = policy.ask_packages and is_package_change(command, policy.root)
     delay = get_delay_run(segment, command, policy) if is_asked and policy.tool_delay_days else None
-    findings.delayed.extend([delay] if delay is not None and not delay.is_flagged else [])
-    checks = [
-        ("delete", is_deleting and not policy.is_agent),
-        (AGENT_DELETE_RULE, is_deleting and policy.is_agent),
-        ("denied", bool(denied)),
-        (AGENT_RULE, bool(agent)),
-        (BYPASS_RULE, bool(bypass)),
-        (GIT_SHORTCUT_RULE, bool(git_shortcut)),
-        ("hidden", bool(hidden)),
-        (ASK_RULE, is_asked and delay is None),
-        ("delay", delay is not None and not delay.is_flagged),
-        (CLOUD_RULE, bool(cloud)),
-        (SECRET_RULE, bool(secret)),
-        (DBT_RULE, bool(dbt)),
-        (SNOW_RULE, bool(snow)),
-        ("glob", bool(missing)),
-        ("pattern", bool(patterns)),
-        ("repo", is_unknown_write or any(is_repo_write(path, policy) for path in [*written, *moved])),
-        ("search", is_wide_search(command)),
-        ("pkill", is_broad_kill(command)),
-        (PIPEFAIL_RULE, scope is not None and is_unguarded_check_pipe(segment, command, text)),
+    labels = (
+        ("delete", findings.deletes, " ".join(word.text for word in segment.words) if is_delete(command, directory, policy) else ""),
+        ("denied", findings.denied, get_denied(command, directory)),
+        (AGENT_RULE, findings.agent, get_agent_label(command) if policy.is_agent else ""),
+        (BYPASS_RULE, findings.bypass, get_bypass_label(command)),
+        (GIT_SHORTCUT_RULE, findings.git_shortcut, get_git_shortcut_label(command)),
+        (CLOUD_RULE, findings.cloud, get_cloud_label(command) if policy.ask_cloud else ""),
+        (SECRET_RULE, findings.secret, get_secret_label(segment, command) if policy.ask_secrets else ""),
+        (DBT_RULE, findings.dbt, get_dbt_label(segment, command, policy) if policy.block_dbt else ""),
+        (SNOW_RULE, findings.snow, get_snow_label(segment, command, directory, policy) if policy.block_snow else ""),
+    )
+    for _, found, label in labels:
+        found.extend([label] if label else [])
+    is_undelayed = delay is not None and not delay.is_flagged
+    findings.delayed.extend([delay] if delay is not None and is_undelayed else [])
+
+    breaches = [
+        *(rule for rule, _, label in labels if label),
+        *([ASK_RULE] if is_asked and delay is None else []),
+        *([DELAY_RULE] if is_undelayed else []),
     ]
 
-    return [rule for rule, is_breach in checks if is_breach]
-
-
-def get_kill_options(name: str, arguments: list[str], /) -> tuple[set[str], set[str]]:
-
-    letters: set[str] = set()
-    long_options: set[str] = set()
-    for argument in arguments:
-        if argument.startswith("--"):
-            long_options.add(argument.split("=")[0])
-        elif is_cluster(argument):
-            for letter in argument[1:]:
-                letters.add(letter)
-                if letter in KILL_VALUE_LETTERS[name]:
-                    break
-
-    return letters, long_options
-
-
-def is_broad_kill(command: Command, /) -> bool:
-
-    name = os.path.basename(command.name)
-    if name not in KILL_VALUE_LETTERS:
-        return False
-    letters, long_options = get_kill_options(name, [word.text for word in command.arguments])
-    if letters & KILL_INFORMATION or long_options & KILL_INFORMATION_OPTIONS:
-        return False
-    if name == "killall":
-        return "r" in letters or "--regexp" in long_options
-
-    return "f" in letters or "--full" in long_options or not ("x" in letters or "--exact" in long_options)
-
-
-def is_check_words(name: str, words: list[str], /, *, via_uv: bool = False) -> bool:
-
-    if name == "uv":
-        return words[:1] == ["run"] and len(words) > 1 and is_check_words(os.path.basename(words[1]), words[2:], via_uv=True)
-    if name in PIPEFAIL_PYTHON_NAMES:
-        return words[:2] == [PIPEFAIL_KEPT_OPTION, "pytest"] or (via_uv and words[:1] != [] and words[0].startswith(PIPEFAIL_TEST_FOLDER))
-    if name not in PIPEFAIL_CHECKS:
-        return False
-    subcommands = PIPEFAIL_CHECKS[name]
-
-    return not subcommands or (bool(words) and words[0] in subcommands)
-
-
-def is_unguarded_check_pipe(segment: Segment, command: Command, text: str, /) -> bool:
-
-    if PIPEFAIL_WORD in text or "|" not in text:
-        return False
-    arguments = [word.text for word in command.arguments if not word.text.startswith("-") or word.text == PIPEFAIL_KEPT_OPTION]
-    if not is_check_words(os.path.basename(command.name), arguments):
-        return False
-    pattern = get_words_pattern([word.text for word in segment.words])
-
-    return any(PIPE_INTO_READER.match(text, match.end()) for match in re.finditer(pattern, text))
-
-
-class Rewrite(NamedTuple):
-
-    tool_input: dict
-    notes: list[str]
-    refused: list[str]
+    return breaches
 
 
 def is_spliced_alone(command: str, spliced: str, replacements: Mapping[tuple[str, ...], list[str]], /) -> bool:
@@ -2165,138 +1546,38 @@ def get_delay_fix(command: str, runs: list[DelayRun], /) -> str:
     return spliced if is_spliced_alone(command, spliced, replacements) else ""
 
 
-def get_rewrite(breaches: list[str], tool_input: dict, findings: Findings, cwd: str, policy: Policy, /) -> Rewrite:
-
-    original = tool_input.get("command") or ""
-    command = original
-    notes = [f"The harness guard let this run: {MESSAGES[rule]}" for rule in breaches if rule in NOTED_RULES]
-    if "pattern" in breaches:
-        command = get_glob_fix(command, findings.pattern_globs, cwd, policy)
-        if not command:
-            return Rewrite(tool_input, [], ["pattern"])
-        notes.append(f"The harness guard changed this call: {MESSAGES['pattern']}")
-    if "delay" in breaches:
-        command = get_delay_fix(command, findings.delayed)
-        if not command:
-            return Rewrite(tool_input, [], [ASK_RULE])
-        notes.append(f"The harness guard changed this call: {MESSAGES['delay'].format(days=policy.tool_delay_days)}")
-    changed = {**tool_input, "command": command} if command != original else dict(tool_input)
-    if PIPEFAIL_RULE in breaches:
-        changed = {**changed, "command": PIPEFAIL_PREFIX + changed["command"]}
-        if GREP_STAGE.search(changed["command"]):
-            notes.append(f"The harness guard changed this call: {MESSAGES[PIPEFAIL_RULE]}")
-
-    return Rewrite(changed, notes, [])
-
-
-def make_soft_output(rewrite: Rewrite, tool_input: dict, /) -> dict:
-
-    output: dict = {"hookEventName": "PreToolUse"}
-    if rewrite.tool_input != tool_input:
-        output["updatedInput"] = rewrite.tool_input
-    output["additionalContext"] = "\n".join(rewrite.notes)
-
-    return {"hookSpecificOutput": output}
-
-
-def quote_delete_segment(segment: str, /) -> str:
-
-    cut = segment if len(segment) <= DELETE_QUOTE_CHARS else segment[:DELETE_QUOTE_CHARS] + "..."
-
-    return f"`{cut}`"
-
-
-def run_git_probe(arguments: list[str], deadline: float, /) -> subprocess.CompletedProcess | None:
-
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        return None
-
-    return subprocess.run(["git", *arguments], capture_output=True, text=True, timeout=remaining)
-
-
-def get_owner_delete_command(words: list[str], cwd: str, /) -> str:
-
-    deadline = time.monotonic() + GIT_PROBE_SECONDS
-    names = [index for index, word in enumerate(words) if os.path.basename(word) == "rm"]
-    operands = [word for word in words[names[0] + 1 :] if not word.startswith("-")] if names else []
-    try:
-        for operand in operands[:MAX_PROBED_OPERANDS]:
-            path = operand if os.path.isabs(operand) else os.path.join(cwd, operand)
-            tracked = run_git_probe(["-C", cwd, "ls-files", "--error-unmatch", "--", path], deadline)
-            changed = run_git_probe(["-C", cwd, "status", "--porcelain", "--", path], deadline)
-            if tracked is None or changed is None:
-                return ""
-            if tracked.returncode == 0 and changed.stdout.strip():
-                flags = "-rf" if os.path.isdir(path) else "-f"
-                return f"git rm {flags} {shlex.quote(operand)}"
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return ""
-
-    return ""
-
-
-def get_delete_text(rule: str, findings: Findings, cwd: str, /) -> str:
-
-    segment = findings.deletes[0] if findings.deletes else ""
-    if not segment:
-        return MESSAGES[rule]
-    text = f"{MESSAGES[rule]} Tripped by: {quote_delete_segment(segment)}."
-    command = get_owner_delete_command(findings.delete_words[0], cwd) if rule == "delete" and cwd else ""
-
-    return text + (f" The owner's command, since the file is tracked and changed: `{command}`." if command else "")
-
-
 def get_agent_ask_text(what: str, /) -> str:
 
     return f"`{what}` needs the owner's approval, which a sub-agent cannot get in time: stop this step, put it under Open in your report with the exact command, and go on. The main session or the owner decides."
 
 
-def refuse(rules: list[str], findings: Findings, /, *, cwd: str = "", is_agent: bool = False) -> int:
+def refuse(rules: list[str], findings: Findings, /, *, is_agent: bool = False) -> int:
 
-    missing = findings.missing_globs[0] if findings.missing_globs else MissingGlob("*", "this folder")
-    glob_text = MESSAGES["glob"].format(folder=missing.folder, pattern=missing.pattern)
-    denied = MESSAGES["denied"].format(what=(findings.denied or ["this git command"])[0])
-    hidden = MESSAGES["hidden"].format(what=(findings.hidden or ["this command"])[0])
-    cloud = MESSAGES[CLOUD_RULE].format(what=(findings.cloud or ["this command"])[0])
-    secret = MESSAGES[SECRET_RULE].format(what=(findings.secret or ["this command"])[0])
-    installer = MESSAGES[INSTALLER_RULE].format(what=(findings.installer or ["this command"])[0])
-    dbt = MESSAGES[DBT_RULE].format(what=(findings.dbt or ["this dbt command"])[0])
-    snow = MESSAGES[SNOW_RULE].format(what=(findings.snow or ["this snow command"])[0])
-    agent = MESSAGES[AGENT_RULE].format(what=(findings.agent or ["this command"])[0])
-    bypass = MESSAGES[BYPASS_RULE].format(what=(findings.bypass or ["this command"])[0])
-    git_shortcut = MESSAGES[GIT_SHORTCUT_RULE].format(what=(findings.git_shortcut or ["this git command"])[0])
-    texts = {**MESSAGES, "delete": get_delete_text("delete", findings, cwd), AGENT_DELETE_RULE: get_delete_text(AGENT_DELETE_RULE, findings, cwd), "glob": glob_text, "pattern": PATTERN_REFUSAL, "denied": denied, "hidden": hidden, CLOUD_RULE: cloud, SECRET_RULE: secret, INSTALLER_RULE: installer, DBT_RULE: dbt, SNOW_RULE: snow, AGENT_RULE: agent, BYPASS_RULE: bypass, GIT_SHORTCUT_RULE: git_shortcut}
-    if is_agent:
-        whats = {ASK_RULE: "this package change", CLOUD_RULE: (findings.cloud or ["this command"])[0], SECRET_RULE: (findings.secret or ["this command"])[0], INSTALLER_RULE: (findings.installer or ["this command"])[0], DBT_RULE: (findings.dbt or ["this dbt command"])[0]}
-        texts |= {rule: get_agent_ask_text(what) for rule, what in whats.items()}
-    lines = list(dict.fromkeys(f"Blocked by the harness guard (rule: {rule}): {texts[rule]}" for rule in rules if rule not in ASK_RULES))
+    found = {
+        "delete": findings.deletes,
+        "denied": findings.denied,
+        ASK_RULE: ["this package change"],
+        CLOUD_RULE: findings.cloud,
+        SECRET_RULE: findings.secret,
+        INSTALLER_RULE: findings.installer,
+        DBT_RULE: findings.dbt,
+        SNOW_RULE: findings.snow,
+        AGENT_RULE: findings.agent,
+        BYPASS_RULE: findings.bypass,
+        GIT_SHORTCUT_RULE: findings.git_shortcut,
+    }
+    whats = {rule: (labels or ["this command"])[0] for rule, labels in found.items()}
+    is_told = {rule: is_agent and rule in (*ASK_RULES, DBT_RULE) for rule in rules}
+    texts = {rule: get_agent_ask_text(whats[rule]) if is_told[rule] else MESSAGES[rule].replace("{what}", whats[rule]) for rule in rules}
+    lines = [f"Blocked by the harness guard (rule: {rule}): {texts[rule]}" for rule in rules if rule not in ASK_RULES]
     if not lines:
-        reason = " ".join(f"The harness guard: {texts[rule]}" for rule in ASK_RULES if rule in rules)
+        reason = " ".join(f"The harness guard: {texts[rule]}" for rule in rules)
         decision = {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}
         print(json.dumps({"hookSpecificOutput": decision}))
         return 0
     print("\n".join(lines), file=sys.stderr)
 
-    return 2
-
-
-def is_uncapped_spill_read(tool_input: dict, /) -> bool:
-
-    path = str(tool_input.get("file_path") or "")
-
-    return SPILL_FOLDER in Path(path).parts[:-1] and tool_input.get("limit") is None
-
-
-def cap_spill_read(tool_input: dict, /) -> int:
-
-    if not is_uncapped_spill_read(tool_input):
-        return 0
-    capped = {**tool_input, "limit": SPILL_LINE_LIMIT}
-    note = f"The harness guard changed this call: {MESSAGES[SPILL_RULE].format(lines=SPILL_LINE_LIMIT)}"
-    print(json.dumps(make_soft_output(Rewrite(capped, [note], []), tool_input)))
-
-    return 0
+    return BLOCKING_CODE
 
 
 def refuse_read(tool_input: dict, cwd: str, /, *, is_agent: bool = False) -> int:
@@ -2310,217 +1591,36 @@ def refuse_read(tool_input: dict, cwd: str, /, *, is_agent: bool = False) -> int
     return refuse([SECRET_RULE], findings, is_agent=is_agent)
 
 
-class WaitPiece(NamedTuple):
+def judge_delay(tool_input: dict, findings: Findings, policy: Policy, /) -> int:
 
-    name: str
-    arguments: list[str]
-    has_redirect: bool
-    is_in_loop: bool
-    is_short: bool
+    command = get_delay_fix(tool_input["command"], findings.delayed)
+    if not command:
+        return refuse([ASK_RULE], findings, is_agent=policy.is_agent)
+    note = f"The harness guard changed this call: {MESSAGES[DELAY_RULE].format(days=policy.tool_delay_days)}"
+    output = {"hookEventName": "PreToolUse", "updatedInput": {**tool_input, "command": command}, "additionalContext": note}
+    print(json.dumps({"hookSpecificOutput": output}))
 
-
-def has_short_timeout(segment: Segment, command: Command, /) -> bool:
-
-    prefix = segment.words[: len(segment.words) - len(command.arguments)]
-    names = [index for index, word in enumerate(prefix) if word.text == "timeout"]
-    index = skip_options(prefix, names[0] + 1, OPTION_PREFIXES["timeout"]) if names else len(prefix)
-    span = TIMEOUT_SPAN.fullmatch(prefix[index].text) if index < len(prefix) else None
-
-    return span is not None and not segment.in_loop and 0 < float(span[1]) * TIMEOUT_UNITS[span[2]] <= SHORT_WAIT_SECONDS
-
-
-def get_wait_pieces(segments: list[Segment], /, *, depth: int = 0) -> list[WaitPiece]:
-
-    pieces: list[WaitPiece] = []
-    for segment in segments:
-        command = resolve(segment)
-        name = os.path.basename(command.name)
-        inner = get_inner_segments(command) if name in SHELLS and depth < 3 else []
-        if inner:
-            pieces.extend(get_wait_pieces(inner, depth=depth + 1))
-            continue
-        pieces.append(WaitPiece(name, [word.text for word in command.arguments], bool(segment.redirects), segment.in_loop, has_short_timeout(segment, command)))
-
-    return pieces
-
-
-def is_pid_tail_piece(piece: WaitPiece, /) -> bool:
-
-    return piece.name == "tail" and any(argument.startswith("--pid") for argument in piece.arguments)
-
-
-def is_wait_piece(piece: WaitPiece, /) -> bool:
-
-    return piece.name in WAIT_PEEKERS or piece.name in ("sleep", "wait") or is_pid_tail_piece(piece)
-
-
-def is_no_op_piece(piece: WaitPiece, /) -> bool:
-
-    if piece.has_redirect:
-        return False
-    if piece.name in WAIT_NO_OPS:
-        return True
-
-    return piece.name in WAIT_PRINTERS and not any("$" in argument or "`" in argument for argument in piece.arguments)
-
-
-def get_loop_groups(pieces: list[WaitPiece], /) -> list[list[WaitPiece]]:
-
-    groups: list[list[WaitPiece]] = []
-    current: list[WaitPiece] = []
-    for piece in pieces:
-        if piece.is_in_loop:
-            current.append(piece)
-        elif current:
-            groups.append(current)
-            current = []
-    if current:
-        groups.append(current)
-
-    return groups
-
-
-def has_sleeping_loop(pieces: list[WaitPiece], /) -> bool:
-
-    return any(group[0].name != "read" and any(piece.name == "sleep" for piece in group) for group in get_loop_groups(pieces))
-
-
-def is_blocking_wait(pieces: list[WaitPiece], /) -> bool:
-
-    if not pieces:
-        return False
-    is_pid_tail = any(is_pid_tail_piece(piece) and not piece.is_short for piece in pieces)
-
-    return is_pid_tail or has_sleeping_loop(pieces)
-
-
-def classify_wait(pieces: list[WaitPiece], /) -> str:
-
-    if not pieces:
-        return ""
-    is_each_waiting = all(piece.name in WAIT_STRUCTURE or is_wait_piece(piece) or is_no_op_piece(piece) for piece in pieces)
-    if not (is_blocking_wait(pieces) or is_each_waiting):
-        return ""
-    is_bare = all(piece.is_in_loop or piece.name in WAIT_STRUCTURE or is_wait_piece(piece) or is_no_op_piece(piece) for piece in pieces)
-
-    return WAIT_ONLY if is_bare else WAIT_FOLLOWED
-
-
-class WaitVerdict(NamedTuple):
-
-    reason: str = ""
-    looked: tuple[tuple[str, str], ...] = ()
-
-
-def get_wait_verdict(event: dict, /) -> WaitVerdict:
-
-    tool_input = event.get("tool_input") or {}
-    session = str(event.get("session_id") or "")
-    is_read = event.get("tool_name") == "Read"
-    text = str(tool_input.get("file_path") or "") if is_read else str(tool_input.get("command") or "")
-    if not session or not text or tool_input.get("run_in_background") is True:
-        return WaitVerdict()
-    if is_foreground_agent(event):
-        return WaitVerdict()
-    pieces = [] if is_read else get_wait_pieces(get_segments(text))
-    kind = classify_wait(pieces)
-    words = text if is_read else " ".join(word for piece in pieces for word in (piece.name, *piece.arguments))
-    named = list(dict.fromkeys(TASK_OUTPUT_PATH.findall(words)))
-    is_sleep_then_look = bool(pieces) and pieces[0].name == "sleep" and all(piece.name in WAIT_LOOKERS or piece.name in WAIT_STRUCTURE or is_wait_piece(piece) or is_no_op_piece(piece) for piece in pieces[1:])
-    if not kind and not named and not is_sleep_then_look:
-        return WaitVerdict()
-    pending = get_pending_or_starting_jobs(event, session, str(event.get("agent_id") or ""))
-    followed = WAIT_FOLLOWED_NOTE if kind == WAIT_FOLLOWED or not kind else ""
-    if not pending:
-        if kind and is_blocking_wait(pieces):
-            return WaitVerdict(WAIT_LOOP_MESSAGE + followed)
-
-        return WaitVerdict()
-    if kind or is_sleep_then_look:
-        return WaitVerdict(WAIT_MESSAGE.format(task_id=pending[0].task_id) + followed)
-    outputs = {job.task_id: job.output_path for job in pending if job.task_id in named}
-    unchanged = [task_id for task_id, output_path in outputs.items() if is_look_unchanged(session, task_id, output_path)]
-    if unchanged:
-        return WaitVerdict(WAIT_LOOK_MESSAGE.format(task_id=unchanged[0]))
-
-    return WaitVerdict("", tuple((task_id, get_output_size(output_path)) for task_id, output_path in outputs.items()))
-
-
-def judge_wait(event: dict, /) -> WaitVerdict:
-
-    try:
-        return get_wait_verdict(event)
-    except Exception:
-        return WaitVerdict()
-
-
-def commit_looks(event: dict, verdict: WaitVerdict, /) -> None:
-
-    try:
-        mark_looked(str(event.get("session_id") or ""), dict(verdict.looked))
-    except Exception:
-        return
-
-
-def get_generic_agent_type(tool_input: dict, /) -> str | None:
-
-    agent_type = tool_input.get("subagent_type")
-    name = agent_type.strip() if isinstance(agent_type, str) else ""
-
-    return (name or "no type") if name.lower() in GENERIC_AGENT_TYPES else None
-
-
-def refuse_generic_agent(event: dict, tool_input: dict, cwd: str, /) -> int:
-
-    what = get_generic_agent_type(tool_input)
-    if what is None or not get_policy(cwd).block_generic_agents:
-        return 0
-    print(f"Blocked by the harness guard (rule: {GENERIC_AGENT_RULE}): {MESSAGES[GENERIC_AGENT_RULE].format(what=what)}", file=sys.stderr)
-    append_refusal_log(event, [GENERIC_AGENT_RULE])
-
-    return 2
-
-
-def judge_call(event: dict, /) -> int:
-    tool_input = event.get("tool_input") or {}
-    cwd = event.get("cwd") or os.getcwd()
-    if event.get("tool_name") in AGENT_TOOLS:
-        return refuse_generic_agent(event, tool_input, cwd)
-    if event.get("tool_name") == "Read":
-        return refuse_read(tool_input, cwd, is_agent=bool(event.get("agent_id"))) or cap_spill_read(tool_input)
-    policy = get_policy(cwd)._replace(is_agent=bool(event.get("agent_id")))
-    findings = new_findings()
-    if event.get("tool_name") == "Bash":
-        command = tool_input.get("command") or ""
-        breaches = find_command_breaches(command, cwd, policy, findings=findings)
-    else:
-        breaches = []
-    hard = [rule for rule in breaches if rule not in SOFT_RULES]
-    if not hard:
-        rewrite = get_rewrite(breaches, tool_input, findings, cwd, policy)
-        if not rewrite.refused:
-            if breaches:
-                print(json.dumps(make_soft_output(rewrite, tool_input)))
-            return 0
-        hard = rewrite.refused
-
-    code = refuse(hard, findings, cwd=cwd, is_agent=policy.is_agent)
-    if code == 2:
-        append_refusal_log(event, [rule for rule in hard if rule not in ASK_RULES])
-
-    return code
+    return 0
 
 
 def main() -> int:
     event = json.load(sys.stdin)
-    verdict = judge_wait(event)
-    if verdict.reason:
-        print(f"Blocked by the harness guard (rule: {WAIT_RULE}): {verdict.reason}", file=sys.stderr)
-        append_refusal_log(event, [WAIT_RULE])
-        return 2
-    code = judge_call(event)
-    if code == 0 and verdict.looked:
-        commit_looks(event, verdict)
+    tool_input = event.get("tool_input") or {}
+    cwd = event.get("cwd") or os.getcwd()
+    is_agent = bool(event.get("agent_id"))
+    if event.get("tool_name") == "Read":
+        return refuse_read(tool_input, cwd, is_agent=is_agent)
+    if event.get("tool_name") != "Bash":
+        return 0
+    policy = get_policy(cwd)._replace(is_agent=is_agent)
+    findings = new_findings()
+    breaches = find_command_breaches(tool_input.get("command") or "", cwd, policy, findings=findings)
+    hard = [rule for rule in breaches if rule != DELAY_RULE]
+    if not hard:
+        return judge_delay(tool_input, findings, policy) if breaches else 0
+    code = refuse(hard, findings, is_agent=is_agent)
+    if code == BLOCKING_CODE:
+        append_refusal_log(event, [rule for rule in hard if rule not in ASK_RULES])
 
     return code
 

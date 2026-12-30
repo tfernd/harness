@@ -20,20 +20,10 @@ ROUTES = {
     "SessionStart": (("", "context.py", ""),),
     "SubagentStart": (("", "context.py", ""),),
     "PreToolUse": (
-        ("", "progress.py", ""),
-        ("SubagentHandback", "report_gate.py", "handback"),
-        ("Bash|Write|Edit|NotebookEdit|Read|Agent|Task", "guard.py", ""),
-        ("Bash|Write|Edit|NotebookEdit|Read", "skill_gate.py", ""),
+        ("Bash|Read", "guard.py", ""),
         ("Bash", "commit_gate.py", ""),
+        ("Bash|Write|Edit|NotebookEdit", "skill_gate.py", ""),
     ),
-    "PostToolUse": (
-        ("Agent|Task|Edit|Write|NotebookEdit|Bash|mcp__visualize__show_widget|mcp__easel__chart", "turn.py", "add"),
-        ("Edit|Write", "lint.py", ""),
-    ),
-    "PostToolBatch": (("", "tokens.py", ""),),
-    "UserPromptSubmit": (("", "turn.py", "reset"), ("", "context.py", "")),
-    "SubagentStop": (("", "report_gate.py", ""),),
-    "Stop": (("", "turn.py", "stop"),),
 }
 PERMISSION_RANK = {"allow": 0, "ask": 1, "deny": 2}
 BLOCKING_CODE = 2

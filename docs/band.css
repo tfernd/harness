@@ -30,9 +30,38 @@
   gap: var(--space-2);
 }
 
-.bp-controls .install-tab {
-  min-block-size: 2rem;
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.segment {
+  min-block-size: 2.25rem;
   padding-inline: var(--space-3);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.segment[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.page-intro {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-6) var(--space-5);
+}
+
+.page-lede {
+  max-inline-size: var(--measure);
 }
 
 .bp-pause {
@@ -82,11 +111,6 @@
   gap: var(--space-2);
   padding-inline-start: var(--space-4);
   max-inline-size: var(--measure);
-}
-
-.install-title {
-  font-size: var(--text-body);
-  font-weight: 700;
 }
 
 .key {

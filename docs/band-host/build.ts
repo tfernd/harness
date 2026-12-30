@@ -1,13 +1,18 @@
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 const HOST_DIRECTORY = import.meta.dir
-const DOCS_DIRECTORY = dirname(HOST_DIRECTORY)
+const siteDirectory = process.argv[2]
+
+if (siteDirectory === undefined) {
+  throw new Error('build.ts needs the output folder as its argument')
+}
+
 const ENGINE_PATH = join(HOST_DIRECTORY, 'engine.ts')
 const JSX_RUNTIME_PATH = join(HOST_DIRECTORY, 'jsx-runtime.ts')
 
 const result = await Bun.build({
   entrypoints: [join(HOST_DIRECTORY, 'main.ts')],
-  outdir: DOCS_DIRECTORY,
+  outdir: siteDirectory,
   naming: 'band-view.js',
   target: 'browser',
   format: 'iife',

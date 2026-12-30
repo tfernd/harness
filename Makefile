@@ -1,59 +1,62 @@
+SHELL := bash
+.SHELLFLAGS := -o pipefail -c
 .DEFAULT_GOAL := help
-.PHONY: help setup init validate test leaks skills map band check check-all replay
+.PHONY: help setup try check check-all site open update replay skills leaks page-tool cases band validate
+
+BASE = $(shell git merge-base HEAD origin/main)
+CHANGED = $(shell git diff --name-only $(BASE)) $(shell git ls-files --others --exclude-standard)
+CASES = $(if $(filter hooks/% start/% tests/run_cases.py,$(CHANGED)),cases)
+BAND = $(if $(filter mods/band/%,$(CHANGED)),band)
+TOGETHER = $(MAKE) --no-print-directory --jobs --output-sync=target
+TSC ?= tsc
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | column -t -s "$$(printf '\t')"
 
-setup: ## Once per clone: turn on the pre-push check and confirm uv and claude are on PATH
-	@command -v uv >/dev/null || { echo "uv is missing: curl -LsSf https://astral.sh/uv/install.sh | sh"; exit 1; }
-	@command -v claude >/dev/null || { echo "claude is missing: install Claude Code"; exit 1; }
+setup: ## Once per clone: turn on the pre-push check
+	@command -v uv || { echo "uv is missing: https://docs.astral.sh/uv/"; exit 1; }
+	@command -v bun || { echo "bun is missing: https://bun.sh"; exit 1; }
 	git config core.hooksPath .githooks
-	@echo "pre-push check on; run make check to try it"
 
-init: ## Set a project up for the plugin: make init PROJECT=/path/to/project (opens /harness:init there)
-	@test -n "$(PROJECT)" || { echo "usage: make init PROJECT=/path/to/project"; exit 1; }
-	@test -d "$(PROJECT)" || { echo "no such folder: $(PROJECT)"; exit 1; }
-	cd "$(PROJECT)" && claude "/harness:init"
+try: ## Start Claude Code with this folder's version, nothing installed
+	claude --plugin-dir .
 
-validate: ## Check the plugin and marketplace files
-	claude plugin validate .
+check: ## The checks your changes need, side by side (runs before each push)
+	@$(TOGETHER) skills leaks page-tool site $(CASES) $(BAND)
+	@echo "all checks passed$(if $(CASES),, (hook cases skipped: no hook changed))"
 
-test: ## Hook cases
-	uv run python tests/run_cases.py
+check-all: ## Every check there is
+	@$(TOGETHER) skills leaks page-tool site cases band validate
 
-leaks: ## Fail when a file names a person, machine, home path or private word
-	uv run python tests/check_leaks.py
+site: ## Build the website into site/
+	uv run python docs/build_site.py
 
-skills: ## Fail when a skill or agent leaves the form AGENTS.md demands
+open: site ## Build the website and open it
+	xdg-open site/index.html
+
+update: ## Update your installed plugins; then /reload-plugins in an open session
+	claude plugin marketplace update harness
+	claude plugin update harness@harness
+	-claude plugin update harness-band@harness
+
+replay: ## Run the guard over your past commands to find false refusals
+	uv run --script hooks/replay.py
+
+skills:
 	uv run python tests/check_skills.py
 
-map: ## Build the site pages (docs/index.html, flow.html, band.html; git-ignored) from the agents, skills, hooks and tests
-	uv run python docs/build_map.py
+leaks:
+	uv run python tests/check_leaks.py
 
-TSC ?= tsc
+page-tool:
+	uv run python tests/check_page.py
 
-band: ## Test and type-check the band mod (mods/band)
+cases:
+	uv run python tests/run_cases.py | grep -v '^ok '
+
+band:
 	claude plugin test mods/band
 	$(TSC) --noEmit -p mods/band
 
-CHANGED = $(shell { git diff --name-only @{u}...HEAD 2>/dev/null; git diff --name-only HEAD; } | sort -u)
-
-check: ## What the pre-push hook runs: skill form, leaks, doctor, page tool, page build; cases only when hooks changed, band only when mods/band changed
-	uv run python tests/check_skills.py
-	uv run python tests/check_leaks.py
-	uv run python tests/check_introspect.py
-	uv run python tests/check_page.py
-	uv run python docs/build_map.py
-	@if printf '%s\n' $(CHANGED) | grep -qE '^(hooks/|tests/run_cases)'; then uv run python tests/run_cases.py; else echo "cases skipped: no hook changed"; fi
-	@if printf '%s\n' $(CHANGED) | grep -q '^mods/band/'; then $(MAKE) band; else echo "band skipped: mods/band unchanged"; fi
-
-check-all: ## Every check, whatever changed
-	uv run python tests/check_skills.py
-	uv run python tests/check_leaks.py
-	uv run python tests/check_introspect.py
-	uv run python tests/check_page.py
-	uv run python tests/run_cases.py
-	$(MAKE) band
-
-replay: ## Run the always-on guard over your past Bash commands to find false refusals
-	uv run --script hooks/replay.py
+validate:
+	claude plugin validate .

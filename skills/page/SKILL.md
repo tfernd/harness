@@ -13,7 +13,7 @@ You write a short JSON file; the tool checks it and builds the page. Never write
 | `choose` | the owner must see things to pick one (mock-ups, names, plans) | one card per question, a picture on each option |
 | `explain` | an answer needs several pictures, or will be read again | findings with bars, a table, steps or a picture |
 
-A small fix or a single fact gets no page: the closing status carries it (`harness:orchestrator`).
+A small fix or a single fact gets no page: the reply carries it.
 
 `P=<base directory of this skill>/../../bin/harness-page`
 
@@ -31,8 +31,8 @@ page per turn.
 
 - **Asks:** every message of the owner in this job, small asks and changes of mind included, in the owner's words. An ask
   you forgot is the first thing the owner looks for.
-- **Liberties, broken, slips:** read the diff against the asks and the project's `AGENTS.md`, and take the Departures of
-  every agent's saved report. A public name, a default, a tolerance, a dependency, a renamed or removed thing nobody asked
+- **Liberties, broken, slips:** read the diff against the asks and the project's `AGENTS.md`, and take what every
+  agent's report says it did beyond its brief. A public name, a default, a tolerance, a dependency, a renamed or removed thing nobody asked
   for is a liberty. A claim you made that turned out false is a slip.
 - **Unproven:** what no run or picture showed.
 - The card that costs the owner most if wrong comes first. Small liberties of one kind are one card.
@@ -59,7 +59,7 @@ page per turn.
    version. It is private to the owner.
 4. No artifact tool: name the file. It works from disk and ends in "Copy my answers".
 
-The reply is the link, the closing status and nothing the page already says.
+The reply is the link and one line with the result.
 
 ## 4. Take the answers
 
@@ -72,7 +72,7 @@ the rest to `settled` and prints what to do.
 | An option, or "You decide" | build it; "You decide" is your pick |
 | Undo it, Change it, Not right, Redo it by the rule, Fix it | do it now, by the note |
 | Drop the rule | take the rule out of the project's `AGENTS.md` |
-| A note that says how to work from now on | a check, or `AGENTS.md` (`harness:orchestrator`, "A lesson") |
+| A note that says how to work from now on | a check, or a line in the project's `AGENTS.md` |
 | Skipped | a question goes with your pick, everything else stays; do not ask again |
 
 Write what you did in each `did`, put new liberties and slips on as new cards, build, and publish over the same slug: the page
@@ -82,11 +82,8 @@ An answer approves what its card says and no more: a push, an install or a delet
 
 ## A page the tool cannot build
 
-A live tool, a game or a dashboard is its own HTML: `harness:design` and `harness:code-html-css`, starting from the
+A live tool, a game or a dashboard is its own HTML: `harness:design` and `harness:web`, starting from the
 colours, type and controls of `bin/page-parts/page.css`. The same layout wanted a second time is a new kind or section in the
 tool, not a copy.
 
-## What no tool checks
-
-Whether every ask is on the list, and whether a liberty is told as one or hidden in "changes". Read the page as the
-owner: what would they be annoyed to find out next week? That goes first.
+Last, read it as the owner: what would they be annoyed to find out next week? That goes first.

@@ -18,13 +18,13 @@ from collections import Counter, defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
-from guard import SOFT_RULES, Policy, find_command_breaches, get_policy
+from guard import DELAY_RULE, Policy, find_command_breaches, get_policy
 
 MAX_SHOWN = 120
 BASH_MARK = '"name":"Bash"'
 
 
-def get_commands(path: Path, /) -> Iterator[tuple[str, str | None, bool]]:
+def get_commands(path: Path, /) -> Iterator[tuple[str, str | None]]:
 
     with open(path, errors="replace") as file:
         for line in file:
@@ -42,7 +42,7 @@ def get_commands(path: Path, /) -> Iterator[tuple[str, str | None, bool]]:
                     tool_input = block.get("input") or {}
                     command = tool_input.get("command")
                     if isinstance(command, str):
-                        yield command, entry.get("cwd"), tool_input.get("run_in_background") is True
+                        yield command, entry.get("cwd")
 
 
 def show(command: str, /) -> str:
@@ -60,7 +60,7 @@ def main() -> int:
     os.environ.pop("CLAUDE_PROJECT_DIR", None)
     start = time.monotonic()
     calls = 0
-    distinct: set[tuple[str, str | None, bool]] = set()
+    distinct: set[tuple[str, str | None]] = set()
     paths = sorted(arguments.root.rglob("*.jsonl"))
     for path in paths:
         for call in get_commands(path):
@@ -70,12 +70,12 @@ def main() -> int:
     noted: dict[str, list[str]] = defaultdict(list)
     crashes = Counter()
     policies: dict[str | None, Policy] = {}
-    for command, cwd, is_background in sorted(distinct, key=lambda call: call[0]):
+    for command, cwd in sorted(distinct, key=lambda call: call[0]):
         if cwd not in policies:
             policies[cwd] = get_policy(cwd) if cwd else Policy()
         try:
-            for rule in find_command_breaches(command, cwd, policies[cwd], is_background=is_background):
-                (noted if rule in SOFT_RULES else refused)[rule].append(command)
+            for rule in find_command_breaches(command, cwd, policies[cwd]):
+                (noted if rule == DELAY_RULE else refused)[rule].append(command)
         except RecursionError:
             crashes["recursion"] += 1
     num_commands = len({call[0] for call in distinct})

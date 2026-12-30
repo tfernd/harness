@@ -1,30 +1,37 @@
 ---
 name: authoring
-description: Writing the plugin's own parts. Load before adding, changing or reviewing a SKILL.md, an agents/*.md file or a hook.
+description: How to write or cut the text and hooks that agents run on - a skill, an agent file, AGENTS.md, a start text, a hook. Load before adding, changing or trimming any of them.
 ---
 
 # Authoring
 
-| Part | Open | Holds |
-|---|---|---|
-| A skill (`skills/<name>/SKILL.md`) | `references/skill.md` | frontmatter, the description, the body, one home per fact, no project domain |
-| A sub-agent (`agents/<name>.md`) | `references/agent.md` | frontmatter fields, least tools, model by role, the body, the table a new role joins |
-| A hook (`hooks/`) | `references/hook.md` | events, fail open, the time budget, soft against hard, what counts as built |
+Every line an agent reads costs tokens in every session and narrows a model that may already do better without it.
 
-Code in a hook follows the language skill (`harness:code-python`).
+**A line earns its place** when a strong model, without it, would do something the owner does not want, or would lose time finding out. That leaves the owner's preferences, facts it cannot know, and traps that have bitten. Good practice it already follows goes.
 
-## What loads when
+- State the outcome and the why, not the steps. One home per fact; point to it elsewhere.
+- Plain words. A capital, a "never" or a "must" is for what truly has no exception.
+- A rule broken twice is not repeated louder: make it a check, or drop it.
+- When a new model arrives, take rules out and see what breaks before adding any.
 
-| When | Reader | What arrives | From |
-|---|---|---|---|
-| Session start | main session | a line to load `harness:orchestrator`, the ownership line, the `tool-habits` body, the setup line (search tools, shell, scratch folder) | `hooks/context.py` |
-| Agent start | a harness role | its agent file and each skill in its `skills:` list, whole | `agents/<name>.md` |
-| Agent start | every sub-agent | the `tool-habits` body without its Git section (a read-only role also loses the edit and clean sections) and the setup line; an agent that is no harness role also gets the report headings in one line | `hooks/context.py` |
-| After an edit of a Python or JavaScript file; at the end of a turn; before a commit | the agent that edited; the main session; the committer | a note of each new finding (comment; in Python also docstring, split statement, missing annotation); new comments hold the turn once; a commit with a finding is refused | `hooks/lint.py`, `hooks/turn.py`, `hooks/commit_gate.py` |
-| First edit or read of a kind of file, first commit | an agent that has not seen the skill | that skill's text, once | `hooks/skill_gate.py` |
-| First touch of a file kind (edit or read) or a CLI command (`snow`, `aws`, `sam`, `cdk`, `terraform`, `tofu`) | any agent | a skill with `disable-model-invocation: true` is out of the skill list and loads only by the gate or a `/harness:` command | `hooks/skill_gate.py` |
-| On demand | an agent with the Skill tool | a skill, chosen by its description; a `references/` file, read by path when the body names it | the agent |
+## Where a line goes
 
-So: a rule every agent needs goes in `tool-habits`; a rule one role needs goes in its agent file or a skill it
-preloads; a rule the main session needs goes in `harness:orchestrator`; detail few readers need goes in a
-`references/` file. A brief repeats none of these.
+| Needed by | Home |
+|---|---|
+| Every main session | `start/main.md` (about 3,000 characters) |
+| Every sub-agent | `start/agent.md` (about 1,200) |
+| One role | `agents/<name>.md` |
+| Whoever edits a kind of file | that language's skill, given by `hooks/skill_gate.py` (map in `hooks/common.py`) |
+| One kind of work | a skill, found by its description |
+| Few readers, long facts | the skill's `references/` |
+| One project | its `AGENTS.md` |
+
+A skill is `skills/<name>/SKILL.md`: `name` equal to the folder, and a `description` that says when to load it. An agent file has the fewest tools that do the job.
+
+## A hook
+
+- It refuses only what cannot be undone or what the owner forbade. How an agent works (waiting, pipes, reply form) is not a hook's business.
+- It fails open: a crash lets the call run. Standard library only, far under its timeout, no scan that grows with history.
+- It judges what a command does, parsed as a shell parses it, not text that mentions it.
+- The refusal names the rule and the way that works.
+- It is done when it has cases that must refuse, near misses that must pass, and a replay on real past commands (`make replay`) whose every hit was read. Mostly false hits: drop the rule.

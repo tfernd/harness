@@ -18,8 +18,9 @@ from typing import NamedTuple
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 SKILL_KEYS = frozenset({"name", "description"})
 OPTIONAL_SKILL_KEYS = frozenset({"disable-model-invocation"})
-AGENT_KEYS = frozenset({"name", "description", "tools", "model", "skills"})
-SCANNED_FOLDERS = ("skills", "agents", "templates", "hooks")
+AGENT_KEYS = frozenset({"name", "description", "tools", "model"})
+OPTIONAL_AGENT_KEYS = frozenset({"skills"})
+SCANNED_FOLDERS = ("skills", "agents", "start", "templates", "hooks")
 HARNESS_REF = re.compile(r"harness:([a-z][a-z0-9-]*)")
 REFERENCE_FILE = re.compile(r"references/([\w.-]+\.[\w]+)")
 KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*)$")
@@ -88,7 +89,7 @@ def check_agent(root: Path, path: Path, skill_names: Set[str], /) -> list[str]:
     if parsed is None:
         return [f"{rel}: no frontmatter"]
     fields, _ = parsed
-    problems = check_frontmatter(rel, fields, AGENT_KEYS)
+    problems = check_frontmatter(rel, {key: value for key, value in fields.items() if key not in OPTIONAL_AGENT_KEYS}, AGENT_KEYS)
     listed = fields.get("skills", [])
     for name in listed if isinstance(listed, list) else [listed]:
         if name and name not in skill_names:

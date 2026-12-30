@@ -1,6 +1,6 @@
 {
   "name": "harness",
-  "description": "Spec-driven multi-agent work for Claude Code: safety guards, enforced sub-agent reports, and a learning loop",
+  "description": "Stops risky agent actions and keeps the code typed and searchable",
   "owner": {
     "name": "tfernd"
   },
@@ -8,7 +8,7 @@
     {
       "name": "harness",
       "source": "./",
-      "description": "Spec-driven multi-agent work: safety guards, enforced sub-agent reports, and a learning loop"
+      "description": "Stops risky agent actions and keeps the code typed and searchable"
     },
     {
       "name": "harness-band",

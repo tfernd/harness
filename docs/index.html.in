@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>harness: guardrails for Claude Code</title>
+  <meta name="description" content="A Claude Code plugin: hooks that refuse destructive commands, a commit gate for typed code, and skills loaded on demand.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="index.css">
+  <script src="site.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="bar">
+      <span class="brand">harness</span>
+      <nav class="bar-links" aria-label="Site">
+        <a href="band.html">Agent band</a>
+        <a href="{{repository}}">GitHub</a>
+        <button type="button" class="theme" data-theme-toggle>Dark</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="title">
+        <h1 id="title">Guardrails and code standards for Claude Code</h1>
+        <div class="setup" data-setup>
+          <div class="tabs" role="group" aria-label="Command">
+            <button type="button" data-tab="install" aria-pressed="true">Install</button>
+            <button type="button" data-tab="update" aria-pressed="false">Update</button>
+            <button type="button" data-tab="uninstall" aria-pressed="false">Uninstall</button>
+          </div>
+          <div data-tab-panel="install">{{install}}</div>
+          <div data-tab-panel="update">{{update}}</div>
+          <div data-tab-panel="uninstall">{{uninstall}}</div>
+          <p class="note">Needs <a href="https://docs.astral.sh/uv/">uv</a>. Run <code>/reload-plugins</code> in open sessions. <button type="button" class="link" data-part="setup">Older versions, settings</button></p>
+        </div>
+      </section>
+
+      <section class="flow" aria-label="What happens on a tool call">
+        <span class="flow-end">tool call</span>
+        <button type="button" class="flow-hook" data-part="guard.py"><span>guard</span><small><i class="is-deny">deny</i> <i class="is-ask">ask</i></small></button>
+        <button type="button" class="flow-hook" data-part="commit_gate.py"><span>commit gate</span><small><i class="is-deny">deny</i></small></button>
+        <button type="button" class="flow-hook" data-part="skill_gate.py"><span>skill gate</span><small><i class="is-load">load</i></small></button>
+        <span class="flow-end is-run">runs</span>
+      </section>
+
+      <section class="index" aria-label="Every rule, skill and agent">
+        <div class="column is-deny"><h2>Denied <span>{{deny_count}}</span></h2><ul>{{deny_rows}}</ul></div>
+        <div class="column is-ask"><h2>Asked <span>{{ask_count}}</span></h2><ul>{{ask_rows}}</ul>
+          <h2 class="is-agent">Agents <span>{{agents_count}}</span></h2><ul>{{agents_rows}}</ul></div>
+        <div class="column is-load"><h2>Skills <span>{{skill_count}}</span></h2><ul>{{loaded_rows}}</ul><ul class="names">{{requested_rows}}</ul></div>
+      </section>
+
+      <section class="diff" aria-label="Code standard">
+        <figure class="is-deny">
+          <figcaption><span>Refused</span><code>{{findings}}</code></figcaption>
+          <pre><code>{{before_code}}</code></pre>
+          <pre class="grep"><code><span class="prompt">$ {{grep_command}}</span>
+{{before_hits}}</code></pre>
+        </figure>
+        <figure class="is-run">
+          <figcaption><span>Accepted</span><code>typed, one line per statement</code></figcaption>
+          <pre><code>{{after_code}}</code></pre>
+          <pre class="grep"><code><span class="prompt">$ {{grep_command}}</span>
+{{after_hits}}</code></pre>
+        </figure>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="drawer" data-drawer aria-labelledby="drawer-title">
+    <header class="drawer-head"><h2 id="drawer-title" data-drawer-title></h2><button type="button" class="theme" data-drawer-close>Close</button></header>
+    <div class="drawer-body" data-drawer-body></div>
+  </dialog>
+  <template data-text="setup" data-title="Setup"><h4>No <code>--marketplace</code> flag</h4>{{install_older}}<h4>Settings</h4><p>Every rule is on. Override one in <code>~/.config/harness/config.json</code>:</p><pre><code>{"guard": {"ask_packages": false}}</code></pre><p>Each rule's panel names its switch. Hooks fail open: if one crashes, the call runs.</p></template>
+  {{rule_texts}}{{hook_texts}}{{part_texts}}
+  <script defer src="index.js"></script>
+</body>
+</html>

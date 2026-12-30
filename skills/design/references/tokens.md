@@ -1,7 +1,7 @@
 # A starter system for a page with no tokens
 
 Use this only when the project defines none; a project's own tokens win. Name and write them as custom properties by
-`harness:code-html-css`. Values below are a start: change a value, keep the ratios.
+`harness:web`. Values below are a start: change a value, keep the ratios.
 
 ## Type scale (5 to 6 steps)
 

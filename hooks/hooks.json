@@ -24,66 +24,11 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash|Read|Write|Edit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
             "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" PreToolUse",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Agent|Task|Edit|Write|NotebookEdit|Bash|mcp__visualize__show_widget|mcp__easel__chart",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" PostToolUse",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolBatch": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" PostToolBatch",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" UserPromptSubmit",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" SubagentStop",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ -f \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" ] || exit 0; uv run --script \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\" Stop",
             "timeout": 10
           }
         ]
