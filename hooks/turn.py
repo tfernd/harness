@@ -15,11 +15,10 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from common import EDIT_TOOLS, TLDR_AFTER_LINES, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
+from common import EDIT_TOOLS, STATUS_LINES, TLDR_AFTER_LINES, data_folder, find_project, get_unfenced_lines, has_pending_job_of_agent, record_background_job, write_atomic
 from lint import find_turn_comments, get_rules
 from skill_gate import get_written_project_files
 
-STATUS_LINES = ("I decided", "Went wrong", "Waiting on you")
 TLDR_LABEL = "TL;DR"
 STATUS_LABEL = re.compile(r"^[\s>*_#-]*([A-Za-z][A-Za-z; ]{0,30}?)[*_]*\s*(?::|$)")
 HEADING_LINE = re.compile(r"^#{1,6}\s")
@@ -38,8 +37,9 @@ TABLE_ROW_MARKS = re.compile(rf"^[ \t]*\|.*[{COLOUR_MARKS}█░●○◆]", re.
 SQUARE_LINE = re.compile(rf"^[ \t]*[{SQUARE_MARKS}]{{2,}}", re.M)
 BAR_LINE = re.compile(r"^[ \t]*[█░]{2,}", re.M)
 CODE_BAR = re.compile(rf"`[^`\n]*[█░{SQUARE_MARKS}]{{2,}}[^`\n]*`")
+CODE_METRO = re.compile(r"`[^`\n]*[●◐○◆][^`\n]*[─━╌][^`\n]*`")
 FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
-DRAWING_MARKS = re.compile("[─-╿▶▼●○◆×█░]")
+DRAWING_MARKS = re.compile("[─-╿▶▼●◐○◆×█░→]")
 WIDGET_TOOL_PART = "show_widget"
 CHART_TOOL = "mcp__easel__chart"
 PICTURE_FORMS = "a status table with 🟥 🟨 🟩 in its rows, solid bars like `████░░ 4 of 6`, or a metro line ●━━◆━━○ in a fence (all forms: harness:visuals)"
@@ -48,6 +48,7 @@ ANSWER_PICTURE_HOLD = f"the reply reports, compares, plans or explains with a li
 TLDR_HOLD = "the reply runs {count} lines with no TL;DR after its last heading: keep the text, and end it with a block that opens with a \"TL;DR:\" line (the answer in one line), then the big picture (a metro line or a status table), then the status lines; stop again"
 COMMENT_HOLD = "files changed during this turn hold comments or docstrings that HEAD does not have, and a commit with them is refused. Take each out and put its meaning in a name (leave a file another session or the owner is editing, and say so), then stop again: {listed}"
 MAX_COMMENTS_SHOWN = 10
+PICTURE_AFTER_LINES = 7
 REPORT_LINE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\|)")
 
 
@@ -250,7 +251,7 @@ def has_picture(raw_message: str, call_lines: list[str], /) -> bool:
     if has_widget:
         return True
     has_block = any(DRAWING_MARKS.search(fenced) for fenced in FENCE.findall(raw_message))
-    has_line = any(pattern.search(raw_message) for pattern in (TABLE_ROW_MARKS, SQUARE_LINE, BAR_LINE, CODE_BAR))
+    has_line = any(pattern.search(raw_message) for pattern in (TABLE_ROW_MARKS, SQUARE_LINE, BAR_LINE, CODE_BAR, CODE_METRO))
 
     return has_block or has_line
 
@@ -327,13 +328,13 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     if (is_due or not missing) and not is_deferred:
         soft += check_agents(message, all_call_lines)
         has_agent_call = any(line.split("\t", 1)[0] in AGENT_TOOLS for line in all_call_lines)
-        if has_agent_call and not missing and not has_picture(turn_text, call_lines):
+        if has_agent_call and not has_picture(turn_text, call_lines):
             if picture_path.exists():
                 soft.append("the status has no picture; give a big status one (harness:visuals)")
             else:
                 write_atomic(picture_path, "1")
                 hard.append(PICTURE_HOLD)
-    if not hard and not is_deferred and not has_agent_call_anywhere(all_call_lines) and raw_message.strip():
+    if not is_deferred and not has_agent_call_anywhere(all_call_lines) and count_lines(raw_message) > PICTURE_AFTER_LINES:
         if is_report_shape(raw_message) and not has_picture(turn_text, call_lines):
             if picture_path.exists():
                 soft.append("the reply has no picture; give a report, comparison or plan one (harness:visuals)")
@@ -341,7 +342,7 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
                 write_atomic(picture_path, "1")
                 hard.append(ANSWER_PICTURE_HOLD)
     limit = settings.get("tldr_lines", TLDR_AFTER_LINES)
-    count = count_lines(turn_text)
+    count = count_lines(raw_message)
     long_path = get_state_path(session, "long")
     has_tldr = positions.get(TLDR_LABEL.lower(), -1) > last_heading
     if isinstance(limit, int) and 0 < limit < count and not has_tldr and not is_deferred:
@@ -352,17 +353,18 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
             hard.append(TLDR_HOLD.format(count=count))
     comments_path = get_state_path(session, "comments")
     comments = "" if is_deferred else describe_turn_comments(session, root, config)
-    if comments and comments_path.exists():
-        soft.append(comments)
-    elif comments:
+    has_new_comments = bool(comments) and not comments_path.exists()
+    if has_new_comments:
         write_atomic(comments_path, "1")
         hard.append(comments)
+    elif comments:
+        soft.append(comments)
     held = "\n".join(hard)
     previous = blocks_path.read_text() if blocks_path.exists() else ""
-    if hard and held != previous:
+    if hard and (not previous or has_new_comments):
         write_atomic(blocks_path, held)
         listed = "\n".join([*(f"- {problem}" for problem in hard), *(f"- note, does not hold the turn: {problem}" for problem in soft)])
-        print(json.dumps({"decision": "block", "reason": f"This turn ends with open checks:\n{listed}\nFix each, then stop. A reply that leaves the same checks open is let through."}))
+        print(json.dumps({"decision": "block", "reason": f"This turn ends with open checks:\n{listed}\nFix all of them in one reply, then stop: the form of a reply holds a turn once."}))
         return 0
     has_status = is_due or not missing
     if is_due and not is_deferred:
@@ -377,7 +379,7 @@ def stop(event: dict, root: Path, config: dict, /) -> int:
     if long_path.exists():
         long_path.unlink()
     if hard:
-        print(json.dumps({"systemMessage": f"The turn was let through with the same checks open as the last hold: {'; '.join([*hard, *soft])}"}))
+        print(json.dumps({"systemMessage": f"The turn was let through after one hold, with checks still open: {'; '.join([*hard, *soft])}"}))
     elif soft:
         print(json.dumps({"systemMessage": f"Note, the turn is not held: {'; '.join(soft)}"}))
 

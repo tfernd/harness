@@ -594,7 +594,6 @@ def get_skill_links(root: Path, skills: dict[str, Skill], /) -> dict[str, tuple[
 def get_facts(root: Path, /) -> Facts:
 
     hooks_folder = root / "hooks"
-    turn = hooks_folder / "turn.py"
     agents = get_agents(root)
     skills = get_skills(root)
     hooks = get_hooks(root)
@@ -607,7 +606,7 @@ def get_facts(root: Path, /) -> Facts:
         "skills": len(skills),
         "hooks": len(scripts),
         "parts": len(agents) + len(skills) + len(scripts),
-        "headings": ", ".join(get_constant(turn, "STATUS_LINES", tuple)),
+        "headings": ", ".join(get_constant(hooks_folder / "common.py", "STATUS_LINES", tuple)),
         "style_hash": get_fingerprint(root / ASSETS[0]),
         "script_hash": get_fingerprint(root / ASSETS[1]),
         "site_hash": get_fingerprint(root / ASSETS[2]),

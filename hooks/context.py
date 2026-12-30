@@ -16,6 +16,7 @@ from pathlib import Path
 
 from common import (
     PLUGIN_PREFIX,
+    STATUS_LINES,
     TLDR_AFTER_LINES,
     ensure_scratch_folder,
     ensure_state_folder,
@@ -38,6 +39,7 @@ TOOLS_TEXT = "If Grep or Glob is not among your tools, use `rg` and `find` throu
 ZSH_TEXT = "The shell is zsh: quote every glob, and read exit codes from `$pipestatus`, not `$PIPESTATUS`."
 PROMPT_VISUAL_TEXT = "If this reply reports, compares, plans or explains, it holds one visual (a coloured-square table, solid bars, a metro line or a widget); a single fact needs none."
 PROMPT_TLDR_TEXT = "A reply over {limit} non-blank lines ends with a TL;DR block."
+PROMPT_STATUS_TEXT = "A turn that changes files or runs agents ends its reply with the lines {lines} (\"nothing\" when empty)."
 PLAIN_PROMPT = re.compile(r"^\s*(?:/|!|<bash-input>|<command-name>|<command-message>|<local-command)")
 VISUAL_TEXT = "When a reply reports several items, compares numbers or explains several related parts (a question's answer included), open it with one Markdown visual from `harness:visuals` (a status table with coloured squares, solid bars, a metro line), or a widget when the session lists one. Quick answers and single facts get none."
 FORM_TEXT = "End with the `harness:report` report, each section under its exact ## heading, in this order: Answer, Not proven, Departures (each thing done unasked, rule or brief line broken, and mistake, fixed or not; or `none: compared with <what>`), then only if they have something to say Open and Feedback, then Verdict, which opens with done, partial or blocked."
@@ -117,11 +119,16 @@ def get_stale_text(session: str, /) -> str:
 def get_prompt_text(config: dict, /) -> str:
 
     settings = config.get("stop")
-    limit = settings.get("tldr_lines", TLDR_AFTER_LINES) if isinstance(settings, dict) else TLDR_AFTER_LINES
-    if not isinstance(limit, int) or limit <= 0:
-        return PROMPT_VISUAL_TEXT
+    settings = settings if isinstance(settings, dict) else {}
+    limit = settings.get("tldr_lines", TLDR_AFTER_LINES)
+    names = settings.get("lines", STATUS_LINES)
+    parts = [PROMPT_VISUAL_TEXT]
+    if isinstance(limit, int) and limit > 0:
+        parts.append(PROMPT_TLDR_TEXT.format(limit=limit))
+    if names:
+        parts.append(PROMPT_STATUS_TEXT.format(lines="; ".join(f"{name}: ..." for name in names)))
 
-    return f"{PROMPT_VISUAL_TEXT} {PROMPT_TLDR_TEXT.format(limit=limit)}"
+    return " ".join(parts)
 
 
 def main() -> int:

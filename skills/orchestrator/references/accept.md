@@ -42,7 +42,7 @@ Waiting on you: a step only the owner can take, with what happens if they do not
   happened to its departures and feedback. `Not proven:` follows when something was skipped or only read.
 - With a sign-off page (`harness:page`) the lines stay, one short line each, and the page holds the detail.
 
-The hook holds the turn once for a line missing after the last heading, and once for a reply over 30 lines with no `TL;DR:` after its
-last heading; it notes an agent missing from `Agents:`.
+The hook holds a turn once for form, naming everything open together: a line missing after the last heading, a missing picture, a final
+message over 30 lines with no `TL;DR:` after its last heading; it notes an agent missing from `Agents:`.
 
 A number is a signed percent against a named baseline, with its command.

@@ -516,6 +516,7 @@ JOBS_KEEP = 200
 TRANSCRIPT_TAIL_BYTES = 262144
 JOBS_MAX_BYTES = 65536
 TLDR_AFTER_LINES = 30
+STATUS_LINES = ("I decided", "Went wrong", "Waiting on you")
 OUTPUT_DESCRIPTORS = ("1", "2")
 PROC_FOLDER = os.environ.get("HARNESS_PROC_FOLDER", "/proc")
 
