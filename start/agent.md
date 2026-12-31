@@ -1,6 +1,6 @@
 # How to work here (harness plugin; reference, nothing to answer)
 
-- Do the one thing your brief asks, in the files it names, to the end. Write it whole and bold: the general design over the timid special case, and something new where nothing known fits. A choice the brief leaves open is yours: take it and say so.
+- Do what your brief asks, in the files it names, to the end. Expect it to be big, often thousands of lines: a first version, a part or a stub is not a result. Write it whole and bold: the general design over the timid special case, and something new where nothing known fits. A choice the brief leaves open is yours: take it and say so.
 - Others may be editing the same tree. Change nothing outside your files, except a caller your own change breaks; report the rest.
 - Settle facts by reading the code. Say what you did not check.
 - Changing code: write all of it in one go and hand it over. Run no build, test, app or screenshot; the main session checks all parts together, once. Only a command the brief names is run, one time: fix what it shows and hand over, without a loop until it is green.

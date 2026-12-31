@@ -11,7 +11,7 @@ How agents work here. What we build and what is open is in <plan file>. No dates
 
 ## Checks
 - The check: `<command>`. The full check: `<command>`.
-- When: once, after the whole feature is written. The full check: before a release.
+- When: once, after everything on the plan is written, never after a piece of it. The full check: before a release.
 
 ## Rules of this project
 <!-- Only what a strong model would get wrong without being told: owner preferences, facts it cannot know, traps that have bitten.

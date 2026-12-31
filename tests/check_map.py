@@ -21,13 +21,13 @@ FILES = {
     "src/second.py": f"from first import longest_rows, shared\n\ndef best_rows(rows: list[str], prefix: str) -> list[tuple[int, str]]:\n{SAME_BODY.replace('kept', 'found')}\n\ndef never_called() -> None:\n    longest_rows([], '')\n    best_rows([], '')\n\ndef shared(a: int) -> int:\n    return -a\n",
     "web/app.ts": "export const openPage = async (\n  name: string,\n): Promise<void> => {\n  await load(name)\n}\nfunction load(name: string): Promise<void> { return openPage(name) }\n",
     "app/Main.kt": "class Main {\n    override fun onStart() {}\n    private fun unusedThing(a: Int) = a\n}\n",
-    "AGENTS.md": "`src/first.py`, `src/gone.py`, `longest_rows(rows)`, `removed_long_ago(x)`, `other/place.py`\n",
+    "AGENTS.md": "`src/first.py`, `src/gone.py`, `longest_rows(rows)`, `removed_long_ago(x)`, `other/place.py`, `harness:code`, `harness:worker`, `harness:long-gone`\n",
 }
 EXPECTED = (
     (("outline",), 0, ("src/first.py: longest_rows, shared", "web/app.ts: openPage, load", "app/Main.kt: Main, onStart, unusedThing"), ()),
     (("outline", "app.ts"), 0, ("1: export const openPage = async ( name: string, ): Promise<void> =>",), ("first.py",)),
     (("twins",), 0, ("1 pieces of code written more than once", "src/first.py:2-7", "src/second.py:4-9", "shared: src/first.py:7, src/second.py:13", "never_called", "unusedThing"), (" onStart", "best_rows\n")),
-    (("stale",), 1, ("src/gone.py, which is not there", "removed_long_ago, which the code does not have"), ("first.py", "longest_rows", "other/place.py")),
+    (("stale",), 1, ("src/gone.py, which is not there", "removed_long_ago, which the code does not have", "harness:long-gone, which the plugin does not have"), ("harness:code", "harness:worker", "first.py", "longest_rows", "other/place.py")),
 )
 
 

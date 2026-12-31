@@ -5,13 +5,13 @@ description: How to brief sub-agents and accept their work. Load before spawning
 
 # Delegate
 
-The main session writes a whole feature in one go, faster than it can brief, wait and join. Delegate only large features that share no files, wide reading, or a review of a risky change.
+The main session writes thousands of lines in one go, faster than it can brief, wait and join. Delegate only whole subsystems that share no files, wide reading, or a review of a risky change. A unit is massive: the network stack of a browser, not one of its functions. Pieces of a few hundred lines are never sent out: write them yourself.
 
 Where agents lost their time when this was measured: most of it went to sleeping and queueing for builds and tests that other agents were running too, not to writing code. So helpers write, and the main session checks.
 
 | Role | Model | For |
 |---|---|---|
-| `harness:worker` | yours | one whole feature in files of its own; also pages and layouts |
+| `harness:worker` | yours | one whole subsystem in files of its own; also pages and layouts |
 | `harness:scout` | haiku | one question of fact, repository or web |
 | `harness:reviewer` | sonnet | faults in a change or an area; read-only |
 
@@ -19,8 +19,8 @@ Pass `sonnet` to a worker only for plain, mechanical writing. Raise a reviewer's
 
 ## The shape of a job
 
-- **One feature, even across many files, or a bug:** do it yourself.
-- **Several units:** settle the shared decisions (names, formats, who owns which file) before the first spawn, then send every unit in one message, in the background, and write one yourself meanwhile. No two agents write the same file. Nothing is run until the last one is back.
+- **One subsystem, even of thousands of lines, or a bug:** do it yourself.
+- **A whole product, several subsystems:** settle the shared decisions (names, formats, who owns which file) before the first spawn, then send every unit in one message, in the background, and write one yourself meanwhile. No two agents write the same file. Nothing is run until the last one is back.
 - **A mechanical change across many files:** one script, not many agents.
 - **An unknown way:** a rough version in the throwaway folder, judged, then the real one.
 - **A look the owner must like:** two to four different ideas first, shown on a page, then build the pick.

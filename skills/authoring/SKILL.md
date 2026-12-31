@@ -18,13 +18,13 @@ Every line an agent reads costs tokens in every session and narrows a model that
 
 | Needed by | Home |
 |---|---|
-| Every main session | `start/main.md` (about 4,000 characters) |
+| Every main session | `start/main.md` (about 4,600 characters) |
 | Every sub-agent | `start/agent.md` (about 1,500) |
 | One role | `agents/<name>.md` |
 | Whoever edits a kind of file | that language's skill, given by `hooks/skill_gate.py` (map in `hooks/common.py`) |
 | One kind of work | a skill, found by its description |
 | Few readers, long facts | the skill's `references/` |
-| One project | its `AGENTS.md` |
+| One project | its `AGENTS.md`: goal, map, commands, traps (about 5,000 characters; the rest in `docs/`, named in a table "before you touch") |
 
 A skill is `skills/<name>/SKILL.md`: `name` equal to the folder, and a `description` that says when to load it. An agent file has the fewest tools that do the job.
 

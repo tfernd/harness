@@ -58,6 +58,9 @@ WORD = re.compile(r"[A-Za-z_$][\w$]*")
 QUOTED = re.compile(r"`([^`\n]+)`")
 PAGE_PATH = re.compile(r"(?:[\w.-]+/)+[\w.-]+\.[A-Za-z]\w*")
 PAGE_FUNCTION = re.compile(r"((?:[a-z][a-z0-9]*_[a-z0-9_]+)|(?:[a-z]+[A-Z]\w+))\(")
+PLUGIN = Path(__file__).resolve().parent.parent
+PLUGIN_PART = re.compile(r"\bharness:([a-z]+(?:-[a-z]+)*)")
+PAGE_FOLDERS = {"docs", ".claude", ".agents"}
 PAGE_NAMES = ("AGENTS.md", "CLAUDE.md", "README.md", "STANDARDS.md")
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
 KEYWORDS = frozenset("and as assert async await break case catch class const continue def del do elif else enum except export extends false finally fn for from fun function if impl import in interface is lambda let match mut new nil none not null object or override pass private pub public raise return self static struct super switch this throw true try type typeof val var void when while with yield False None True".split())
@@ -335,10 +338,13 @@ def write_twins(project: Project, wanted: str, /) -> Iterator[str]:
 
 def find_stale(root: Path, project: Project, wanted: str, /) -> Iterator[str]:
     files = list_files(root)
-    pages = [path for path in files if path.suffix == ".md" and wanted in str(path) and (path.name in PAGE_NAMES or "docs" in path.parts)]
+    pages = [path for path in files if path.suffix == ".md" and wanted in str(path) and (path.name in PAGE_NAMES or PAGE_FOLDERS.intersection(path.parts))]
     known_words = set(project.uses)
     for page in pages:
         text = read_text(root / page) or ""
+        for part in dict.fromkeys(PLUGIN_PART.findall(text)):
+            if not (PLUGIN / "skills" / part).is_dir() and not (PLUGIN / "agents" / f"{part}.md").is_file():
+                yield f"{page} names harness:{part}, which the plugin does not have"
         for quoted in dict.fromkeys(QUOTED.findall(FENCE.sub("", text))):
             bases = [root / folder for folder in (page.parent, *page.parent.parents)]
             for path in PAGE_PATH.findall(quoted) if PAGE_PATH.fullmatch(quoted) else []:
