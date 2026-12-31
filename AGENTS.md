@@ -14,6 +14,7 @@ How to work on this repo, a Claude Code plugin (`harness`) that is also its own 
 - A new hook script goes into `hooks/hooks.json`, `ROUTES` in `hooks/dispatch.py` and `HOOKS` in `docs/build_site.py`; the site build fails when the last two differ.
 - Hooks are stdlib Python 3.12. Each new rule gets a case in `tests/run_cases.py`; a new guard rule is also checked with `make replay` for false refusals.
 - A hook writes state to `~/.local/state/harness/<project>/`, per-machine data to `$CLAUDE_PLUGIN_DATA` (else `~/.cache/harness`) and throwaway files to `/tmp/harness/<project>/`.
+- `bin/harness-map twins` shows what this repo has twice; `tests/check_map.py` holds the tool to its promises.
 
 ## Release
 - `make check`, then commit, then push, then update. `.githooks/pre-push` runs `make check`.

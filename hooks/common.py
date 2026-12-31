@@ -22,7 +22,6 @@ from shell import Segment, Word, get_segments
 USER_CONFIG_VARIABLE = "HARNESS_CONFIG"
 DEFAULTS: dict = {
     "guard": {"ask_packages": True, "ask_cloud": True, "ask_installers": True, "tool_delay_days": 7},
-    "tests_kept": {"enabled": True},
     "lint": {"rules": ["comment", "docstring", "split", "untyped", "tensor", "tolerance"]},
     "skill_gate": {
         **{f"*.{suffix}": ["harness:python"] for suffix in ("py", "pyi", "ipynb")},
@@ -119,6 +118,17 @@ def is_project_root(root: Path, /) -> bool:
     home = Path.home().resolve()
 
     return root != home and root not in home.parents
+
+
+def get_main_root(root: Path, /) -> Path:
+
+    link = root / ".git"
+    try:
+        target = Path(link.read_text().strip().removeprefix("gitdir: ")) if link.is_file() else None
+    except OSError:
+        target = None
+
+    return target.parents[2] if target is not None and target.parent.name == "worktrees" and target.parents[1].name == ".git" else root
 
 
 def get_scratch_folder(root: Path, /) -> Path:

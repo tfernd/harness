@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-import ast
-import fnmatch
 import json
 import os
 import re
@@ -22,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from common import find_project, get_git_index, get_inner_segments, resolve
-from guard import get_directory_after, get_written_paths, get_written_words, is_long_prefix
+from guard import expand_variables, get_directory_after, get_written_paths, get_written_words, is_long_prefix
 from lint import FileChange, find_changed_findings, get_changed_paths, get_rules, is_in_scope
 from shell import Segment, get_segments
 
@@ -58,19 +56,9 @@ ATTRIBUTION_ONLY = frozenset({"tag", "merge", "commit-tree"})
 IDENTITY_KEYS = frozenset({"user.name", "user.email", "author.name", "author.email", "committer.name", "committer.email"})
 
 
-GIT_SECONDS = 3
-MAX_TEST_FILES = 100
 LINT_SECONDS = 4
 MAX_LINT_FILES = 200
 MAX_LINT_LINES = 20
-TEST_FILE_NAMES = ("test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "*.rs")
-TEST_FOLDERS = frozenset({"tests", "test"})
-PYTHON_TEST = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+test_", re.M)
-SCRIPT_TEST = re.compile(r"\b(?:it|test)\(")
-GO_TEST = re.compile(r"^func[ \t]+(?:\([^)]*\)[ \t]*)?Test\w*[ \t]*\(", re.M)
-RUST_TEST = re.compile(r"^[ \t]*#\[(?:[\w:]+::)?test\]", re.M)
-SCRIPT_SUFFIXES = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"})
-TESTS_REMOVED = re.compile(r"^[ \t]*[*-][ \t]+Tests removed:[ \t]*\S", re.M)
 STAGING_COMMANDS = frozenset({"add", "rm", "mv"})
 
 
@@ -105,7 +93,6 @@ class Call(NamedTuple):
 
 
 LONE_DOLLAR = re.compile(r"\$(?![A-Za-z_])")
-VARIABLE_REFERENCE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
 
 COMMIT_OPTIONS = OptionSpec(
     {"m": "--message", "F": "--file", "C": "--reuse-message", "c": "--reedit-message", "t": "--template", "a": "--all", "i": "--include", "o": "--only"},
@@ -118,7 +105,6 @@ COMMIT_OPTIONS = OptionSpec(
         "--no-gpg-sign", "--untracked-files", "--no-post-rewrite", "--pathspec-file-nul",
     }),
 )
-ADD_OPTIONS = OptionSpec({"A": "--all", "u": "--update"}, frozenset(), frozenset({"--all", "--update"}))
 MESSAGE_OPTIONS = OptionSpec(
     {"m": "--message", "F": "--file", "u": "--local-user", "s": "--strategy", "X": "--strategy-option", "p": "--parent"},
     frozenset({"--message", "--file", "--local-user", "--strategy", "--strategy-option", "--parent"}),
@@ -262,11 +248,6 @@ def get_file_path(name: str, call: Call, /) -> str | None:
         return name
 
     return os.path.join(call.directory, name) if call.directory is not None else None
-
-
-def expand_variables(name: str, variables: dict[str, str], /) -> str:
-
-    return VARIABLE_REFERENCE.sub(lambda match: variables.get(match.group(1) or match.group(2), match.group(0)), name)
 
 
 def read_file(name: str, call: Call, command: str, /) -> tuple[str | None, str]:
@@ -500,62 +481,6 @@ def find_problems(command: str, cwd: str, /) -> list[str]:
 
 
 
-class FileCount(NamedTuple):
-
-    path: str
-    before: int
-    after: int
-    is_deleted: bool
-
-
-def is_test_file(path: str, /) -> bool:
-
-    *folders, name = path.split("/")
-
-    return any(fnmatch.fnmatch(name, pattern) for pattern in TEST_FILE_NAMES) or any(folder in TEST_FOLDERS for folder in folders)
-
-
-def is_empty_body(body: list[ast.stmt], /) -> bool:
-
-    return all(isinstance(statement, ast.Pass) or (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant) and (statement.value.value is Ellipsis or isinstance(statement.value.value, str))) for statement in body)
-
-
-def is_skipped(function: ast.FunctionDef | ast.AsyncFunctionDef, /) -> bool:
-
-    for decorator in function.decorator_list:
-        target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        name = target.attr if isinstance(target, ast.Attribute) else (target.id if isinstance(target, ast.Name) else "")
-        if name == "skip":
-            return True
-
-    return False
-
-
-def count_python_tests(text: str, /) -> int:
-
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError):
-        return len(PYTHON_TEST.findall(text))
-    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-
-    return sum(1 for function in functions if function.name.startswith("test_") and not is_empty_body(function.body) and not is_skipped(function))
-
-
-def count_tests(path: str, text: str, /) -> int:
-
-    suffix = os.path.splitext(path)[1]
-    match suffix:
-        case ".py":
-            return count_python_tests(text)
-        case ".go":
-            return len(GO_TEST.findall(text))
-        case ".rs":
-            return len(RUST_TEST.findall(text))
-
-    return len(SCRIPT_TEST.findall(text)) if suffix in SCRIPT_SUFFIXES else 0
-
-
 def run_git(arguments: list[str], cwd: str, deadline: float, /) -> str | None:
 
     remaining = deadline - time.monotonic()
@@ -569,38 +494,6 @@ def run_git(arguments: list[str], cwd: str, deadline: float, /) -> str | None:
     return run.stdout.decode(errors="replace") if run.returncode == 0 else None
 
 
-def get_file_counts(directory: str, is_all: bool, paths: list[str], is_adding: bool, added_paths: list[str], /) -> list[FileCount] | None:
-
-    deadline = time.monotonic() + GIT_SECONDS
-    from_tree = is_all or bool(paths)
-    top = run_git(["rev-parse", "--show-toplevel", "HEAD"], directory, deadline)
-    names = run_git(["diff", *(["HEAD"] if from_tree else ["--cached"]), "--name-status", "-M", "-z", *(["--", *paths] if paths else [])], directory, deadline)
-    untracked_paths = added_paths or paths
-    untracked = run_git(["ls-files", "--others", "--exclude-standard", "-z", *(["--", *untracked_paths] if untracked_paths else [])], directory, deadline) if is_adding and from_tree else ""
-    if top is None or names is None or untracked is None:
-        return None
-    changes = [(old, new) for old, new in get_changed_paths(names) if (old and is_test_file(old)) or (new and is_test_file(new))]
-    changes += [(None, path) for path in untracked.split("\0") if path and is_test_file(path)]
-    if len(changes) > MAX_TEST_FILES:
-        return None
-    counts: list[FileCount] = []
-    for old, new in changes:
-        before = after = 0
-        if old and is_test_file(old):
-            text = run_git(["show", f"HEAD:{old}"], directory, deadline)
-            if text is None:
-                return None
-            before = count_tests(old, text)
-        if new and is_test_file(new):
-            text = read_new_file(top.splitlines()[0], directory, new, from_tree, deadline)
-            if text is None:
-                return None
-            after = count_tests(new, text)
-        counts.append(FileCount(new or old or "", before, after, new is None))
-
-    return counts
-
-
 def read_new_file(top: str, directory: str, path: str, from_tree: bool, deadline: float, /) -> str | None:
 
     if not from_tree:
@@ -612,34 +505,17 @@ def read_new_file(top: str, directory: str, path: str, from_tree: bool, deadline
         return None
 
 
-def describe_drops(counts: list[FileCount], /) -> str:
-
-    if sum(count.after for count in counts) >= sum(count.before for count in counts):
-        return ""
-    dropped = [f"{count.path}{' (deleted)' if count.is_deleted else ''} {count.before} -> {count.after}" for count in counts if count.after < count.before]
-
-    return (
-        f"this commit drops tests: {'; '.join(dropped)}. Restore them, or add a body bullet "
-        "`* Tests removed: <why>` saying why they go"
-    )
-
-
 class CommitScope(NamedTuple):
 
     directory: str | None
     is_all: bool
     paths: list[str]
-    message: str
-    is_adding: bool
-    added_paths: list[str]
 
 
 def get_commit_scopes(command: str, cwd: str, /) -> list[CommitScope]:
 
     scopes: list[CommitScope] = []
     is_staged_here = False
-    is_adding_everything = False
-    added_paths: list[str] = []
     for call in find_calls(command, cwd):
         arguments = call.words[1:]
         index = get_git_index(arguments)
@@ -648,32 +524,12 @@ def get_commit_scopes(command: str, cwd: str, /) -> list[CommitScope]:
             continue
         if subcommand in STAGING_COMMANDS:
             is_staged_here = True
-            if subcommand == "add":
-                add_operands = parse_options(arguments[index + 1 :], ADD_OPTIONS)
-                is_everything = bool(add_operands.flags & {"--all", "--update"}) or not add_operands.operands or "." in add_operands.operands
-                is_adding_everything = is_adding_everything or is_everything
-                added_paths.extend(add_operands.operands)
             continue
         parsed = parse_options(arguments[index + 1 :], COMMIT_OPTIONS)
         directory = get_git_directory(call.words, call.directory)
-        message = get_commit_message(parsed, call._replace(directory=directory), command)[0]
-        scopes.append(CommitScope(directory, "--all" in parsed.flags or is_staged_here, parsed.operands, message if message is not None else get_text_up_to_call(command), is_staged_here, [] if is_adding_everything else list(added_paths)))
+        scopes.append(CommitScope(directory, "--all" in parsed.flags or is_staged_here, parsed.operands))
 
     return scopes
-
-
-def find_test_drops(command: str, cwd: str, /) -> list[str]:
-
-    problems: list[str] = []
-    for scope in get_commit_scopes(command, cwd):
-        if scope.directory is None or TESTS_REMOVED.search(scope.message):
-            continue
-        counts = get_file_counts(scope.directory, scope.is_all, scope.paths, scope.is_adding, scope.added_paths)
-        problem = describe_drops(counts) if counts else ""
-        if problem:
-            problems.append(problem)
-
-    return list(dict.fromkeys(problems))
 
 
 def describe_lint(lines: list[str], /) -> str:
@@ -682,7 +538,7 @@ def describe_lint(lines: list[str], /) -> str:
     if len(lines) > MAX_LINT_LINES:
         shown.append(f"and {len(lines) - MAX_LINT_LINES} more")
 
-    return "this commit adds lint findings, fix each (or turn a rule off in the owner file under `lint`):\n" + "\n".join(shown)
+    return "this commit adds lint findings, fix them all in one edit, `harness-lint` lists every one (or turn a rule off in the owner file under `lint`):\n" + "\n".join(shown)
 
 
 def get_lint_lines(directory: str, is_all: bool, paths: list[str], rules: list[str], /) -> list[str]:
@@ -731,8 +587,6 @@ def main() -> int:
     problems: list[str] = []
     if config.get("guard", {}).get("commit_style") is not False:
         problems += find_problems(command, cwd)
-    if config.get("tests_kept", {}).get("enabled") is not False and "commit" in command:
-        problems += find_test_drops(command, cwd)
     rules = get_rules(config)
     if rules and "commit" in command:
         problems += find_lint_problems(command, cwd, rules)

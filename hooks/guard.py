@@ -13,13 +13,14 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from collections.abc import Callable, Mapping, Set
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-from common import REMOTE_RUNNERS, SHELL_VALUE_OPTIONS, SHELLS, Command, find_project, get_git_index, get_git_subcommand, get_inner_segments, append_refusal_log, get_scratch, get_scratch_folder, is_cluster, resolve, skip_options
+from common import REMOTE_RUNNERS, SHELL_VALUE_OPTIONS, SHELLS, Command, find_project, get_git_index, get_git_subcommand, get_inner_segments, append_refusal_log, get_main_root, get_scratch, get_scratch_folder, is_cluster, resolve, skip_options
 from shell import GLOB_CHARACTERS, LEADING_WORDS, Segment, Word, get_segments
 
 DELETERS = frozenset({"rm", "rmdir", "unlink", "shred", "truncate"})
@@ -63,7 +64,7 @@ BYPASS_RULE = "bypass"
 GIT_SHORTCUT_RULE = "git_shortcut"
 REMOTE_RULES = frozenset({"denied", "delete", BYPASS_RULE, GIT_SHORTCUT_RULE, *ASK_RULES})
 MESSAGES = {
-    "delete": "agents delete only their own throwaway files, under `/tmp/harness/<project>/` or the session scratchpad, by a plain path. Anything else is the owner's to delete: "
+    "delete": "agents delete only their own throwaway files, under `/tmp/harness/<project>/` or the session scratchpad, by a plain path, and files git can bring back (committed and unchanged). Anything else is the owner's to delete: "
     "leave it, and say in your reply what should go, with the exact command.",
     "denied": "`{what}` rewrites history or discards uncommitted work, which is the owner's to run: leave it to them and say so "
     "in your report.",
@@ -173,6 +174,71 @@ def has_dry_run(name: str, arguments: list[str], /) -> bool:
     return has_long_option(operands, DRY_RUN_OPTIONS) or any(DRY_RUN_LETTER in letters for letters in clusters)
 
 
+VARIABLE_REFERENCE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
+PLAIN_VALUE = re.compile(r"[\w./@:+,-]+")
+RESTORE_SECONDS = 2
+
+
+def expand_variables(name: str, variables: Mapping[str, str], /) -> str:
+
+    return VARIABLE_REFERENCE.sub(lambda match: variables.get(match.group(1) or match.group(2), match.group(0)), name)
+
+
+def get_leading_variables(segments: list[Segment], /) -> dict[str, str]:
+
+    variables: dict[str, str] = {}
+    doubtful: set[str] = set()
+    index = 0
+    while index < len(segments):
+        segment = segments[index]
+        pairs = [word.text.partition("=") for word in segment.words]
+        is_plain = bool(pairs) and all(separator and name.isidentifier() for name, separator, _ in pairs)
+        if not is_plain or segment.in_loop or segment.in_group or segment.is_detached or segment.redirects:
+            break
+        for name, _, value in pairs:
+            expanded = expand_variables(value, variables)
+            doubtful |= {name} if name in variables or not PLAIN_VALUE.fullmatch(expanded) else set()
+            variables[name] = expanded
+        index += 1
+    later = segments[index:]
+    if any(resolve(segment).name in IN_SHELL_RUNNERS for segment in later):
+        return {}
+    words = [word.text for segment in later for word in segment.words]
+    doubtful |= {name for name in variables if any(word == name or word.startswith((f"{name}=", f"{name}+=")) for word in words)}
+
+    return {name: value for name, value in variables.items() if name not in doubtful}
+
+
+def expand_command(command: Command, variables: Mapping[str, str], /) -> Command:
+
+    return command._replace(arguments=[word._replace(text=expand_variables(word.text, variables)) for word in command.arguments]) if variables else command
+
+
+def read_git(folder: Path, /, *arguments: str) -> str | None:
+
+    try:
+        run = subprocess.run(["git", "--literal-pathspecs", *arguments], cwd=folder, capture_output=True, text=True, timeout=RESTORE_SECONDS)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+    return run.stdout if run.returncode == 0 else None
+
+
+def is_restorable(path: str, directory: str | None, policy: Policy, /) -> bool:
+
+    if policy.is_remote or not policy.root or any(character in path for character in (*UNEXPANDED, *GLOB_CHARACTERS)) or path.startswith("~") or not (os.path.isabs(path) or directory):
+        return False
+    full = Path(os.path.normpath(os.path.join(directory or "/", path)))
+    if not full.name or ".git" in full.parts or not os.path.lexists(full) or (full / ".git").exists():
+        return False
+    folder = Path(os.path.realpath(full.parent))
+    tracked = read_git(folder, "ls-files", "-v", "--", full.name)
+    if not tracked or not all(line.startswith("H ") for line in tracked.splitlines()):
+        return False
+
+    return read_git(folder, "status", "--porcelain", "--ignored", "-uall", "--", full.name) == ""
+
+
 def is_throwaway(path: str, directory: str | None, policy: Policy, /) -> bool:
 
     if policy.is_remote or not policy.root or any(character in path for character in UNEXPANDED) or path.startswith("~") or not (os.path.isabs(path) or directory):
@@ -182,9 +248,11 @@ def is_throwaway(path: str, directory: str | None, policy: Policy, /) -> bool:
     if named < len(parts) - 1:
         return False
     real = Path(os.path.realpath(Path(*parts[: named]).parent if named == len(parts) else Path(*parts[:named]))) / parts[-1]
-    scratch, below = get_scratch_folder(Path(policy.root)).parts, real.parts
-    if below[: len(scratch)] == scratch:
-        return len(below) >= len(scratch) + (1 if named == len(parts) else 2)
+    below = real.parts
+    root = Path(policy.root)
+    for scratch in (get_scratch_folder(root).parts, get_scratch_folder(get_main_root(root)).parts):
+        if below[: len(scratch)] == scratch:
+            return len(below) >= len(scratch) + (1 if named == len(parts) else 2)
     is_session_folder = len(below) > 3 and below[1] == "tmp" and below[2] == f"claude-{os.getuid()}"
 
     return is_session_folder and SCRATCHPAD in below[3:-1]
@@ -198,7 +266,7 @@ def is_delete(command: Command, directory: str | None, policy: Policy, /) -> boo
     if name in DELETERS:
         end = arguments.index("--") if "--" in arguments else len(arguments)
         paths = [*(argument for argument in arguments[:end] if not argument.startswith("-")), *arguments[end + 1 :]]
-        is_own = bool(paths) and name in PATH_DELETERS and all(is_throwaway(path, directory, policy) for path in paths)
+        is_own = bool(paths) and name in PATH_DELETERS and all(is_throwaway(path, directory, policy) or is_restorable(path, directory, policy) for path in paths)
 
         return not is_own and not has_long_option(arguments, INFORMATION_OPTIONS)
     if name == "find":
@@ -1158,6 +1226,7 @@ GIT_AGENT_CHECKS: dict[str, Callable[[list[str]], bool]] = {
     "stash": is_stash_read,
     "worktree": is_worktree_read,
     "apply": is_apply_check,
+    "hash-object": lambda rest: not any(is_cluster(word) and "w" in word for word in rest),
 }
 
 
@@ -1473,13 +1542,15 @@ def find_breaches(segments: list[Segment], cwd: str | None, policy: Policy, find
     findings.installer.extend(installers)
     breaches = [INSTALLER_RULE] if installers else []
     directory = cwd
+    variables = get_leading_variables(segments)
     for segment in segments:
         command = resolve(segment)
-        breaches.extend(get_command_breaches(segment, command, directory, findings, policy))
+        moved = expand_command(command, variables)
+        breaches.extend(get_command_breaches(segment, command, directory, findings, policy, variables))
         is_remote = os.path.basename(command.name) in REMOTE_RUNNERS
         inner = find_breaches(get_inner_segments(command), None if is_remote else directory, policy._replace(is_remote=policy.is_remote or is_remote), findings)
         breaches.extend(rule for rule in inner if not is_remote or rule in REMOTE_RULES)
-        directory = get_directory_after(command, segment.in_group, directory)
+        directory = get_directory_after(moved, segment.in_group, directory)
 
     return [rule for rule in MESSAGES if rule in breaches]
 
@@ -1489,12 +1560,12 @@ def find_command_breaches(command: str, cwd: str | None, policy: Policy, /, *, f
     return find_breaches(get_segments(command), cwd, policy, findings if findings is not None else new_findings())
 
 
-def get_command_breaches(segment: Segment, command: Command, directory: str | None, findings: Findings, policy: Policy, /) -> list[str]:
+def get_command_breaches(segment: Segment, command: Command, directory: str | None, findings: Findings, policy: Policy, variables: Mapping[str, str], /) -> list[str]:
 
     is_asked = policy.ask_packages and is_package_change(command, policy.root)
     delay = get_delay_run(segment, command, policy) if is_asked and policy.tool_delay_days else None
     labels = (
-        ("delete", findings.deletes, " ".join(word.text for word in segment.words) if is_delete(command, directory, policy) else ""),
+        ("delete", findings.deletes, " ".join(word.text for word in segment.words) if is_delete(expand_command(command, variables), directory, policy) else ""),
         ("denied", findings.denied, get_denied(command, directory)),
         (AGENT_RULE, findings.agent, get_agent_label(command) if policy.is_agent else ""),
         (BYPASS_RULE, findings.bypass, get_bypass_label(command)),
@@ -1548,7 +1619,7 @@ def get_delay_fix(command: str, runs: list[DelayRun], /) -> str:
 
 def get_agent_ask_text(what: str, /) -> str:
 
-    return f"`{what}` needs the owner's approval, which a sub-agent cannot get in time: stop this step, put it under Open in your report with the exact command, and go on. The main session or the owner decides."
+    return f"`{what}` needs the owner's approval, which a sub-agent cannot get in time: stop this step, put it in your report with the exact command, and go on. The main session or the owner decides."
 
 
 def refuse(rules: list[str], findings: Findings, /, *, is_agent: bool = False) -> int:

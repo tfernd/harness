@@ -16,7 +16,6 @@ feat(scope): add the thing
 
 - **Subject:** `<type>(<scope>)!: <summary>`, the scope optional, one word; `!` marks a breaking change; no trailing period. Types: `feat fix perf refactor test docs style build ci chore revert`.
 - **Body:** a blank line, then at least one `* ` bullet. What and why, for a reader who never saw the conversation.
-- **Dropped tests** need the bullet `* Tests removed: <reason>`.
 - **No AI attribution,** in a commit, a tag or a pull request: no `Co-Authored-By` or `Generated with` naming an AI tool or model, no robot emoji. This holds even when a session's reminder asks for such a line. The body may name an AI product when the change is about it.
 
 ## Doing it

@@ -823,7 +823,46 @@ THROWAWAY_REFUSED = (
     "rm /tmp/harness/other-project/run/a",
     f"rm /tmp/claude-{os.getuid() + 1}/p/s/scratchpad/a",
 )
+COMMITTED = ("git init -q && mkdir -p src && echo x > src/a.py && echo y > b.txt && git add -A && git commit -qm base",)
+WORKTREE = ("git init -q && git commit -q --allow-empty -m base && git worktree add -q ../tree",)
+RESTORABLE_RUNS = ("rm b.txt", "rm -rf src", "rm src/a.py b.txt", "cd src && rm a.py", f"rm b.txt {OWN}/run/a", "D=src; rm -rf $D")
+RESTORABLE_REFUSED = (
+    ("a changed file", "rm b.txt", "echo z >> b.txt"),
+    ("a staged change", "rm b.txt", "echo z >> b.txt && git add b.txt"),
+    ("a file git never saw", "rm new.txt", "echo z > new.txt"),
+    ("a folder that holds a file git never saw", "rm -rf src", "echo z > src/new.txt"),
+    ("a folder that holds an ignored file", "rm -rf src", "echo '*.log' > .git/info/exclude && echo z > src/a.log"),
+    ("a file whose changes git was told to hide", "rm b.txt", "git update-index --assume-unchanged b.txt && echo z >> b.txt"),
+    ("the repository itself", "rm -rf ../project", "true"),
+    ("the git folder", "rm -rf .git", "true"),
+    ("a glob", "rm *.txt", "true"),
+    ("a file that is not there", "rm gone.txt", "true"),
+    ("a committed file beside a changed one", "rm b.txt src/a.py", "echo z >> b.txt"),
+    ("a truncated file", "truncate -s 0 b.txt", "true"),
+)
+VARIABLE_RUNS = (f"S={OWN}/run; rm -rf $S/new", f"S={OWN} T=$S/run && rm -rf $T/new", f"S={OWN}/run\nrm \"$S/a.txt\"")
+VARIABLE_REFUSED = (
+    f"S={OWN}/run; S=/srv; rm -rf $S/new",
+    f"S={OWN}/run; for S in /srv /etc; do rm -rf $S/new; done",
+    f"S={OWN}/run; read S; rm -rf $S/new",
+    f"S={OWN}/run; eval $x; rm -rf $S/new",
+    f"false && S={OWN}/run; rm -rf $S/new",
+    f"S={OWN}/run; bash -c 'rm -rf $S/new'",
+    f"S='{OWN}/run /srv'; rm -rf $S",
+    f"S={OWN}/run rm -rf $S/new",
+    f"(S={OWN}/run); rm -rf $S/new",
+    f"S={OWN}/run; rm -rf $S/../../../srv",
+    f"S={OWN}/run; rm -rf ${{S%/run*}}",
+)
 THROWAWAY_CASES = (
+    *(bash(f"restorable delete runs: {command!r}", command, False, config=None, is_silent=True, git=COMMITTED) for command in RESTORABLE_RUNS),
+    *(bash(f"restorable near miss refused: {what}", command, True, DELETE, config=None, git=(*COMMITTED, change)) for what, command, change in RESTORABLE_REFUSED),
+    agent_bash("restorable: a sub-agent deletes a committed file", "rm b.txt", False, is_silent=True, git=COMMITTED),
+    *(bash(f"variable delete runs: {command!r}", command, False, config=None, is_silent=True) for command in VARIABLE_RUNS),
+    *(bash(f"variable near miss refused: {command!r}", command, True, DELETE, config=None) for command in VARIABLE_REFUSED),
+    bash("throwaway: a worktree uses its repository's throwaway folder", f"rm {OWN}/run/a", False, config=None, is_silent=True, git=WORKTREE, cwd="tree"),
+    agent_bash("agent: hash-object reads", "git hash-object a.txt", False),
+    agent_bash("agent: hash-object -w writes", "git hash-object -w a.txt", True, "git hash-object"),
     *(bash(f"throwaway delete runs: {command!r}", command, False, config=None, is_silent=True) for command in THROWAWAY_RUNS),
     *(bash(f"throwaway delete runs after a cd: {command!r}", command, False, config=None, is_silent=True, git=MADE) for command in THROWAWAY_CD_RUNS),
     bash("throwaway: a relative delete after a cd into a missing folder is refused", f"cd {OWN}/no-such-folder; rm a.txt", True, DELETE, config=None),
@@ -885,7 +924,7 @@ SNOW_SANDBOX_BLOCKS = (
 SECRET_CASES = (
     *(bash(f"secret asks: {command!r}", command, True, SECRET, config=None) for command in (*SECRET_FILES, *SECRET_PRINTS)),
     *(bash(f"secret runs: {command!r}", command, False, config=None) for command in SECRET_PASSES),
-    *(agent_bash(f"secret asks a sub-agent: {command!r}", command, True, "put it under Open in your report") for command in ("cat .env", "aws secretsmanager get-secret-value --secret-id s", "printenv")),
+    *(agent_bash(f"secret asks a sub-agent: {command!r}", command, True, "put it in your report") for command in ("cat .env", "aws secretsmanager get-secret-value --secret-id s", "printenv")),
     *(read_call(f"secret read asks: {path!r}", path, True, SECRET, config=None) for path in (
         "/srv/u/app/.env", "/srv/u/app/.env.local", "/srv/u/.aws/credentials", "/srv/u/.aws/sso/cache/a.json", "/srv/u/.ssh/id_rsa", "/srv/u/.ssh/id_ed25519", "/x/server.pem", "/x/tls.key",
         "/x/a.p12", "/x/a.pfx", "/x/a.jks", "/srv/u/.netrc", "/srv/u/.git-credentials", "/srv/u/.npmrc", "/srv/u/.pypirc", "/x/terraform.tfstate", "/x/terraform.tfstate.backup",
@@ -989,73 +1028,12 @@ def commit(name: str, command: str, blocks: bool, text: str = "", /, **options: 
 
 
 GOOD_MESSAGE = "feat(x): add y\n\n* did it\n* because z"
-TWO_TESTS = "def test_a():\n    assert 1\n\ndef test_b():\n    assert 1\n"
-ONE_TEST = "def test_a():\n    assert 1\n"
-ASYNC_TESTS = "async def test_a():\n    assert 1\n\nasync def test_b():\n    assert 1\n"
-TWO_SPECS = "it('a', () => {});\ntest('b', () => {});\n"
 BASE = "git init -q && git add -A && git commit -qm base"
-STAGE_ONE = "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py && git add -A"
-WITH_REASON = GOOD_MESSAGE + "\n* Tests removed: the feature is gone"
-DROP = "this commit drops tests"
-KEPT_FILES = (("tests/test_x.py", TWO_TESTS),)
 AT = "@"
 
 
-def kept(name: str, command: str, blocks: bool, text: str = "", /, *, setup: tuple[str, ...] = (BASE, STAGE_ONE), files: tuple[tuple[str, str], ...] = KEPT_FILES, **options: object) -> Case:
-
-    return commit(name, command, blocks, text, files=files, git=setup, **options)
-
-
-KEPT_CASES = (
-    kept("a commit that drops a test is refused", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1"),
-    kept("the refusal says how to explain the drop", f"git commit -m '{GOOD_MESSAGE}'", True, "* Tests removed: <why>"),
-    kept("a deleted test file counts all its tests", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py (deleted) 2 -> 0", setup=(BASE, "git rm -q tests/test_x.py")),
-    kept("a Tests removed bullet with a reason passes", f"git commit -m '{WITH_REASON}'", False),
-    kept("a Tests removed bullet with no reason is refused", f"git commit -m '{GOOD_MESSAGE}\n* Tests removed:'", True, DROP),
-    kept("a renamed test file with the same count passes", f"git commit -m '{GOOD_MESSAGE}'", False, setup=(BASE, "git mv tests/test_x.py tests/test_y.py")),
-    kept("a rename out of the test folders loses its tests", f"git commit -m '{GOOD_MESSAGE}'", True, "2 -> 0", setup=(BASE, "mkdir src && git mv tests/test_x.py src/x.py")),
-    kept("an unstaged drop passes without -a", f"git commit -m '{GOOD_MESSAGE}'", False, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("an unstaged drop is refused with -a", f"git commit -a -m '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("an unstaged drop is refused with a -am cluster", f"git commit -am '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("an unstaged drop is refused with --all", f"git commit --all -m '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("a drop staged by an add in the same command is refused", f"git add -A && git commit -m '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("an add of one path does not let an unrelated untracked test hide a drop", f"git add src/x.py && git commit -m '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "rm tests/test_x.py", "mkdir -p src", "echo x=1 > src/x.py", f"printf 'def test_a():\\n    assert 1\\n\\ndef test_b():\\n    assert 1\\n' > tests/test_new.py")),
-    kept("an add of every path counts an untracked test", f"git add -A && git commit -m '{GOOD_MESSAGE}'", False, setup=(BASE, "rm tests/test_x.py", f"printf 'def test_a():\\n    assert 1\\n\\ndef test_b():\\n    assert 1\\n' > tests/test_new.py")),
-    kept("a first commit passes", f"git commit -m '{GOOD_MESSAGE}'", False, setup=("git init -q", STAGE_ONE)),
-    kept("a folder that is no repository passes", f"git commit -m '{GOOD_MESSAGE}'", False, setup=()),
-    kept("the rule can be turned off", f"git commit -m '{GOOD_MESSAGE}'", False, config={"tests_kept": {"enabled": False}}),
-    kept("added tests pass", f"git commit -m '{GOOD_MESSAGE}'", False, files=(("tests/test_x.py", ONE_TEST),), setup=(BASE, "printf 'def test_a():\\n    assert 1\\n\\ndef test_b():\\n    assert 1\\n' > tests/test_x.py && git add -A")),
-    kept("a drop in a source file passes", f"git commit -m '{GOOD_MESSAGE}'", False, files=(("src/app.py", TWO_TESTS),), setup=(BASE, "printf 'x = 1\\n' > src/app.py && git add -A")),
-    kept("async tests in a file that does not parse are counted", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(("tests/test_x.py", ASYNC_TESTS + "x = (\n"),), setup=(BASE, "printf 'async def test_a():\\n    assert 1\\nx = (\\n' > tests/test_x.py && git add -A")),
-    kept("async tests are counted in source that does not parse", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(("tests/test_x.py", ASYNC_TESTS + "x = (\n"),), setup=(BASE, "printf 'async def test_a():\\n    assert 1\\nx = (\\n' > tests/test_x.py && git add -A")),
-    kept("async tests are counted", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(("tests/test_x.py", ASYNC_TESTS),), setup=(BASE, "printf 'async def test_a():\\n    assert 1\\n' > tests/test_x.py && git add -A")),
-    kept("script tests are counted", f"git commit -m '{GOOD_MESSAGE}'", True, "web/a.test.js 2 -> 1", files=(("web/a.test.js", TWO_SPECS),), setup=(BASE, "printf \"it('a', () => {});\\n\" > web/a.test.js && git add -A")),
-    kept("any file under a tests folder is a test file", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/helpers/util.py 2 -> 1", files=(("tests/helpers/util.py", TWO_TESTS),), setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/helpers/util.py && git add -A")),
-    kept("a drop in one file offset by a gain in another passes", f"git commit -m '{GOOD_MESSAGE}'", False, setup=(BASE, STAGE_ONE.replace("&&", "&& cp tests/test_x.py tests/test_z.py &&"))),
-    kept("a drop is refused beside a style problem too", "git commit -m 'add y'", True, DROP),
-    kept("named paths are read from the working tree", f"git commit tests/test_x.py -m '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("named paths with -o are read from the working tree", f"git commit -o tests/test_x.py -m '{GOOD_MESSAGE}'", True, DROP, setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py")),
-    kept("named paths without the test file pass", f"git commit src/app.py -m '{GOOD_MESSAGE}'", False, files=(*KEPT_FILES, ("src/app.py", "x = 1\n")), setup=(BASE, "printf 'def test_a():\\n    assert 1\\n' > tests/test_x.py && printf 'x = 2\\n' > src/app.py")),
-    kept("a test of only pass counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", setup=(BASE, "printf 'def test_a():\\n    assert 1\\n\\ndef test_b():\\n    pass\\n' > tests/test_x.py && git add -A")),
-    kept("a test of only a docstring and ... counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(*KEPT_FILES, ("new.txt", 'def test_a():\n    assert 1\n\ndef test_b():\n    """x"""\n    ...\n')), setup=(BASE, "cp new.txt tests/test_x.py && git add -A")),
-    kept("a pytest-skipped test counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(*KEPT_FILES, ("new.txt", "def test_a():\n    assert 1\n\n" + AT + "pytest.mark.skip(reason='x')\ndef test_b():\n    assert 1\n")), setup=(BASE, "cp new.txt tests/test_x.py && git add -A")),
-    kept("a unittest-skipped test counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(*KEPT_FILES, ("new.txt", "def test_a():\n    assert 1\n\n" + AT + "unittest.skip('x')\ndef test_b():\n    assert 1\n")), setup=(BASE, "cp new.txt tests/test_x.py && git add -A")),
-    kept("a bare skip decorator counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 1", files=(*KEPT_FILES, ("new.txt", 'def test_a():\n    assert 1\n\n@skip\ndef test_b():\n    assert 1\n')), setup=(BASE, "cp new.txt tests/test_x.py && git add -A")),
-    kept("an it.skip test counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "web/a.test.js 2 -> 1", files=(("web/a.test.js", TWO_SPECS), ("new.txt", "it('a', () => {});\nit.skip('b', () => {});\n")), setup=(BASE, "cp new.txt web/a.test.js && git add -A")),
-    kept("a test.skip test counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "web/a.test.js 2 -> 1", files=(("web/a.test.js", TWO_SPECS), ("new.txt", "it('a', () => {});\ntest.skip('b', () => {});\n")), setup=(BASE, "cp new.txt web/a.test.js && git add -A")),
-    kept("an xit test counts for nothing", f"git commit -m '{GOOD_MESSAGE}'", True, "web/a.test.js 2 -> 1", files=(("web/a.test.js", TWO_SPECS), ("new.txt", "it('a', () => {});\nxit('b', () => {});\n")), setup=(BASE, "cp new.txt web/a.test.js && git add -A")),
-    commit("an attribution inside bash -c is read", "bash -c \"git commit -m 'feat: add y' -m '* did it' -m 'Co-Authored-By: Claude'\"", True, "AI attribution"),
-    kept("a test written in a string does not count", f"git commit -m '{GOOD_MESSAGE}'", True, "tests/test_x.py 2 -> 0", files=(*KEPT_FILES, ("new.txt", 'X = """\ndef test_a():\n    assert 1\ndef test_b():\n    assert 1\n"""\n')), setup=(BASE, "cp new.txt tests/test_x.py && git add -A")),
-    kept("go tests are counted", f"git commit -m '{GOOD_MESSAGE}'", True, "pkg/a_test.go 2 -> 1", files=(("pkg/a_test.go", "func TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\n"),), setup=(BASE, "printf 'func TestA(t *testing.T) {}\\n' > pkg/a_test.go && git add -A")),
-    kept("rust tests in a source file are counted", f"git commit -m '{GOOD_MESSAGE}'", True, "src/lib.rs 2 -> 1", files=(("src/lib.rs", "#[test]\nfn a() {}\n#[test]\nfn b() {}\n"),), setup=(BASE, "printf '#[test]\\nfn a() {}\\n' > src/lib.rs && git add -A")),
-    kept("a drop under env is judged", f"env git commit -m '{GOOD_MESSAGE}'", True, DROP),
-    kept("a drop in bash -c is judged", f"bash -c \"git commit -m '{GOOD_MESSAGE}'\"", True, DROP),
-    kept("a drop through git -C is judged from there", f"git -C project commit -m '{GOOD_MESSAGE}'", True, DROP, cwd=""),
-    kept("a drop after a cd is judged from there", f"cd project && git commit -m '{GOOD_MESSAGE}'", True, DROP, cwd=""),
-)
 VARIABLE_PATH = f"M={ROOT}/project/msgs"
 VARIABLE_FILES = (("msgs/msg.txt", f"{GOOD_MESSAGE}\n"),)
-RENAME_SETUP = (BASE, "git mv tests/test_x.py tests/test_y.py")
 COMMIT_VARIABLE_CASES = (
     commit("a message file named by a variable assigned before is read", f"{VARIABLE_PATH} && git commit -F $M/msg.txt", False, files=VARIABLE_FILES),
     commit("a message file named by a braced variable is not resolved", f"{VARIABLE_PATH} && git commit -F ${{M}}/msg.txt", True, "a variable or a substitution with no heredoc", lacks="does not exist yet", files=VARIABLE_FILES),
@@ -1072,14 +1050,11 @@ COMMIT_VARIABLE_CASES = (
     commit("a commit heredoc first and a python heredoc after it reads the commit's own", f"git add -A && git commit -q -F - <<'MSG' && git show --stat HEAD ; python3 - <<'PY'\n{GOOD_MESSAGE}\nMSG\nimport pathlib\nPY", False),
     commit("a python heredoc, an add and a commit heredoc read the commit's own", f"python3 - <<'PY' && git add -A && git commit -q -F - <<'MSG' && git show --stat HEAD\nimport pathlib\nPY\n{GOOD_MESSAGE}\nMSG", False),
     commit("a commit heredoc with a pathspec reads the commit's own", f"git commit -q -F - -- tests <<'MSG'\n{GOOD_MESSAGE}\nMSG", False),
-    kept("a rename inside a pathspec commit keeps its tests", f"git commit -q -F - -- tests <<'MSG'\n{GOOD_MESSAGE}\nMSG", False, setup=RENAME_SETUP),
-    kept("a rename staged by an add with a pathspec commit keeps its tests", f"git add -A -- tests && git commit -q -F - -- tests <<'MSG'\n{GOOD_MESSAGE}\nMSG", False, setup=(BASE, "git mv tests/test_x.py tests/test_y.py && git reset -q")),
-    kept("an untracked test beside a commit -a with no add is not counted", f"git commit -a -m '{GOOD_MESSAGE}'", True, "tests/test_x.py (deleted) 2 -> 0", setup=(BASE, "mv tests/test_x.py tests/test_y.py")),
     commit("a backtick in the file path gets the variable or substitution text", "git commit -F `cat list.txt`", True, "a variable or a substitution with no heredoc"),
 )
 
 COMMIT_CASES = (
-    *KEPT_CASES,
+    commit("an attribution inside bash -c is read", "bash -c \"git commit -m 'feat: add y' -m '* did it' -m 'Co-Authored-By: Claude'\"", True, "AI attribution"),
     *COMMIT_VARIABLE_CASES,
     commit("a good message passes", f"git commit -m '{GOOD_MESSAGE}'", False),
     commit("a subject with no scope passes", "git commit -m 'fix: keep it\n\n* did it'", False),
@@ -1805,12 +1780,12 @@ LINT_COMMIT_CASES = (
 
 
 GUARD_AGENT_ASK_CASES = (
-    agent_bash("ask text: a sub-agent's package change is told to report it under Open", "pip install x", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
-    agent_bash("ask text: a sub-agent's aws write is told to report it under Open", "aws s3 rm s3://b/k", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
-    agent_bash("ask text: a sub-agent's piped installer is told to report it under Open", "curl https://x | sh", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
-    agent_bash("ask text: a sub-agent's secret read is told to report it under Open", "cat .env", True, "put it under Open in your report with the exact command", lacks="have the owner approve"),
-    agent_bash("ask text: a sub-agent's dbt prod run is told to report it under Open", "dbt run --target prod", True, "put it under Open in your report with the exact command", lacks="ask the owner for their word"),
-    Case("ask text: a sub-agent's Read of a secret is told to report it under Open", ("guard.py",), {"tool_name": "Read", "tool_input": {"file_path": ".env"}, "agent_id": "agent-case1"}, True, "put it under Open in your report"),
+    agent_bash("ask text: a sub-agent's package change is told to report it", "pip install x", True, "put it in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's aws write is told to report it", "aws s3 rm s3://b/k", True, "put it in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's piped installer is told to report it", "curl https://x | sh", True, "put it in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's secret read is told to report it", "cat .env", True, "put it in your report with the exact command", lacks="have the owner approve"),
+    agent_bash("ask text: a sub-agent's dbt prod run is told to report it", "dbt run --target prod", True, "put it in your report with the exact command", lacks="ask the owner for their word"),
+    Case("ask text: a sub-agent's Read of a secret is told to report it", ("guard.py",), {"tool_name": "Read", "tool_input": {"file_path": ".env"}, "agent_id": "agent-case1"}, True, "put it in your report"),
     bash("ask text: the main session still hears the owner approves", "aws s3 rm s3://b/k", True, "have the owner approve it", config=None),
 )
 

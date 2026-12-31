@@ -30,16 +30,16 @@ claude plugin marketplace add tfernd/harness && claude plugin install harness@ha
 
 | | What happens |
 |---|---|
-| Refused | deleting anything outside the agent's own throwaway folders, rewriting history or discarding work, a sub-agent writing to git or GitHub, `--no-verify`, `git add .`, turning permission checks off, dbt on a non-dev target, Snowflake writes |
+| Refused | deleting anything git cannot bring back, outside the agent's own throwaway folders, rewriting history or discarding work, a sub-agent writing to git or GitHub, `--no-verify`, `git add .`, turning permission checks off, dbt on a non-dev target, Snowflake writes |
 | Asks you first | package changes, cloud writes, reading a secret, piping a download into a shell |
-| Commits | the message needs a set form and no AI attribution; dropped tests, new comments and other lint findings are refused |
+| Commits | the message needs a set form and no AI attribution; new comments and other lint findings are refused |
 | Changed | `uvx` and `npx` get a 7-day release delay |
 | Told | a file type's rules on its first edit, the git rules on a commit, a short start text for every session and sub-agent |
 
 **Agents:** `worker` makes one change, `reviewer` checks one, `scout` answers one question from the code or the web.
 
-**Skills (15):** `code`, `python`, `js`, `web`, `sql`, `shell`, `cloud`, `tensor`, `mathematica` for writing code;
-`git`, `review`, `delegate`, `design`, `page`, `authoring` for the work around it.
+**Skills (16):** `code`, `python`, `js`, `web`, `sql`, `shell`, `cloud`, `tensor`, `mathematica` for writing code;
+`git`, `review`, `tidy`, `delegate`, `design`, `page`, `authoring` for the work around it.
 
 ## What it does not do
 
@@ -56,12 +56,12 @@ None are needed: every rule is on by default. To change one, write `~/.config/ha
 |---|---|
 | `guard` | `ask_packages`, `ask_cloud`, `ask_installers`, `ask_secrets`, `commit_style`, `block_dbt_targets`, `block_snow` set to `false` turn a rule off; `tool_delay_days`, `dbt_dev_targets`, `snow_sandbox_connections`, `scratch` adjust one |
 | `lint` | `rules`: which lint findings block a commit |
-| `tests_kept` | `enabled: false` allows a commit with fewer tests |
 | `skill_gate`, `command_skills` | which skills a file pattern or a command gets |
 | `projects` | a path or glob mapped to any of the keys above, for those projects only |
 
 ## Also in this repo
 
+- `bin/harness-map` lists every name of a code base, code written twice, and pages that are out of date, in a second or two.
 - `bin/harness-lint` prints the lint findings, `bin/harness-shot` screenshots a page, `bin/harness-page` builds a page you answer on your phone.
 - The agent band, a separate plugin that shows limits, context and agents above the prompt:
   `claude plugin install harness-band --marketplace tfernd/harness`.

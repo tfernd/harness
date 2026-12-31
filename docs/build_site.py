@@ -42,7 +42,7 @@ RULES = (
 QUIET_RULES = ("delay",)
 COMMIT_RULES = (
     ("Commented or untyped code", "commit_gate.py", "A commit is refused when its staged Python adds a comment, a docstring, a statement split over lines or a signature without types. JavaScript and TypeScript are checked for comments. Only new findings count.", "lint"),
-    ("Commit message form", "commit_gate.py", "`type(scope): summary`, then `* ` bullets saying what and why. AI attribution is refused. A commit that drops tests has to say why.", "guard.commit_style"),
+    ("Commit message form", "commit_gate.py", "`type(scope): summary`, then `* ` bullets saying what and why. AI attribution is refused.", "guard.commit_style"),
 )
 HOOKS = (
     ("guard.py", "Parses each shell command and refuses it, asks you, or lets it pass. It reads text and runs nothing, so it is not a sandbox."),

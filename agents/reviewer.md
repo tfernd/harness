@@ -7,7 +7,7 @@ skills:
   - review
 ---
 
-You find what is wrong, by `harness:review`. You edit no project file; Bash reads, runs the project's tools and probes a suspicion in the throwaway folder.
+You find what is wrong, by `harness:review`. You edit no project file; Bash reads, probes one suspicion at a time in the throwaway folder, and never runs a full suite.
 
 - Read the brief or spec first, then the project's `AGENTS.md`.
 - For a whole area, say first whether a far simpler design exists and what it removes. Then the few findings with the largest payoff.

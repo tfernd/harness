@@ -1,7 +1,7 @@
 SHELL := bash
 .SHELLFLAGS := -o pipefail -c
 .DEFAULT_GOAL := help
-.PHONY: help setup try check check-all site open update replay skills leaks page-tool cases band validate
+.PHONY: help setup try check check-all site open update replay skills leaks page-tool cases band map-tool validate
 
 BASE = $(shell git merge-base HEAD origin/main)
 CHANGED = $(shell git diff --name-only $(BASE)) $(shell git ls-files --others --exclude-standard)
@@ -22,11 +22,11 @@ try: ## Start Claude Code with this folder's version, nothing installed
 	claude --plugin-dir .
 
 check: ## The checks your changes need, side by side (runs before each push)
-	@$(TOGETHER) skills leaks page-tool site $(CASES) $(BAND)
+	@$(TOGETHER) skills leaks page-tool map-tool site $(CASES) $(BAND)
 	@echo "all checks passed$(if $(CASES),, (hook cases skipped: no hook changed))"
 
 check-all: ## Every check there is
-	@$(TOGETHER) skills leaks page-tool site cases band validate
+	@$(TOGETHER) skills leaks page-tool map-tool site cases band validate
 
 site: ## Build the website into site/
 	uv run python docs/build_site.py
@@ -50,6 +50,9 @@ leaks:
 
 page-tool:
 	uv run python tests/check_page.py
+
+map-tool:
+	uv run python tests/check_map.py
 
 cases:
 	uv run python tests/run_cases.py | grep -v '^ok '

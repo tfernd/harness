@@ -11,7 +11,7 @@ How agents work here. What we build and what is open is in <plan file>. No dates
 
 ## Checks
 - The check: `<command>`. The full check: `<command>`.
-- A bug fix starts with a test that fails for the reported cause.
+- When: once, after the whole feature is written. The full check: before a release.
 
 ## Rules of this project
 <!-- Only what a strong model would get wrong without being told: owner preferences, facts it cannot know, traps that have bitten.

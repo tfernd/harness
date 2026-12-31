@@ -28,6 +28,7 @@ A move or rename changes no behaviour and gets its own commit. Script it, then g
 
 ## Tests
 
-- Name the bug a test would catch before writing it; with none, do not write it. Few tests, each strict.
+- Name the bug a test would catch before writing it; with none, do not write it. Few tests, each strict, written after the feature works.
+- A test takes about a second or less: small inputs, no sleep, no real app, network or training where a plain function shows the same bug. A slow suite is a fault to fix, by cutting tests that repeat each other first.
 - The expected value comes by another route: by hand, a plain loop, a trusted library, a law. Never from the code under test.
-- Never weaken a test or loosen a tolerance to make a run pass. Dropping one needs its reason in the commit (`* Tests removed: <why>`).
+- Never weaken a test or loosen a tolerance to make a run pass. A test that is slow, repeats another or guards nothing is deleted, and the reply says so.

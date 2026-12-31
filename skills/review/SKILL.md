@@ -19,7 +19,7 @@ Look in this order: does it do what was asked, is it right on real inputs, do th
 | Severity | Is |
 |---|---|
 | **A** | a wrong result, a crash, a broken contract, an ask not met |
-| **B** | a missing or futile test, a rule of the project broken by this change, waste far past what the data needs |
+| **B** | a slow or futile test, a missing one where data could be lost or a calculation is easy to get wrong, a rule of the project broken by this change, waste far past what the data needs |
 | **C** | wording and taste: only when asked |
 
 Each finding: `path:line` with the line's text, the input or command that shows it with its output, a one-line fix. A suspicion with no such input goes in a separate "unsure" list. What a linter already prints, or was there before the change, is not a finding. "No findings" is a good result.

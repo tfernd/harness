@@ -18,8 +18,8 @@ Every line an agent reads costs tokens in every session and narrows a model that
 
 | Needed by | Home |
 |---|---|
-| Every main session | `start/main.md` (about 3,000 characters) |
-| Every sub-agent | `start/agent.md` (about 1,200) |
+| Every main session | `start/main.md` (about 4,000 characters) |
+| Every sub-agent | `start/agent.md` (about 1,500) |
 | One role | `agents/<name>.md` |
 | Whoever edits a kind of file | that language's skill, given by `hooks/skill_gate.py` (map in `hooks/common.py`) |
 | One kind of work | a skill, found by its description |

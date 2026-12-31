@@ -1,6 +1,6 @@
 ---
 name: page
-description: Makes a page (an artifact) the owner opens on a phone and answers by tapping - the sign-off of a finished job, a choice between options or mock-ups, an explainer. Load when a medium or large job or any visual work ends, when a rule was broken or a mistake is still there, when the owner must choose between things they need to see, or when the owner says page, artifact or sign-off.
+description: Makes a page (an artifact) the owner opens on a phone and answers by tapping - a choice between options or mock-ups, an explainer, the sign-off of a job. Load when the owner must choose between things they need to see, or says page, artifact or sign-off.
 ---
 
 # A page for the owner
@@ -9,11 +9,11 @@ You write a short JSON file; the tool checks it and builds the page. Never write
 
 | Kind | When | The page |
 |---|---|---|
-| `signoff` | a medium or large job ends, any visual work ends | each ask with its state, what you did unasked, broke or got wrong, one card per answer |
+| `signoff` | the owner asks for one | each ask with its state, what you did unasked, broke or got wrong, one card per answer |
 | `choose` | the owner must see things to pick one (mock-ups, names, plans) | one card per question, a picture on each option |
 | `explain` | an answer needs several pictures, or will be read again | findings with bars, a table, steps or a picture |
 
-A small fix or a single fact gets no page: the reply carries it.
+The end of a job gets no page by itself: the reply carries it.
 
 `P=<base directory of this skill>/../../bin/harness-page`
 
