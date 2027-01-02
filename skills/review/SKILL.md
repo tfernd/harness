@@ -28,5 +28,5 @@ Each finding: `path:line` with the line's text, the input or command that shows 
 
 1. Reproduce it, from the state where it shows (a fresh profile, a cold cache), and keep the failing output.
 2. Halve the distance: the last good commit, the smallest input, the first wrong value.
-3. State the cause as a claim that predicts something, and check the prediction before changing code.
+3. State the cause as a claim that predicts something, and check the prediction before changing code. Check it with a trial of about a minute: a long run is never repeated on a guess.
 4. Fix the cause, not the symptom, and keep the failing test unchanged. Two failed fixes mean the cause is wrong: go back to 2.

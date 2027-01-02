@@ -20,6 +20,7 @@ Python rules: `harness:python`. Tests: `harness:code`. A reader checks one funct
    view across dtypes, reduction, broadcast between unequal ranks, in-place write. Example: clamp to the float16
    maximum on one line, then `.to(torch.float16)` on the next, so saturation is never silent.
 5. **Nothing ambient.** Device and dtype come from an input or a parameter, never from a default or a global.
+   A tensor hook in a CUDA backward pass does not see `torch.set_default_device`: take `gradients.device`.
 6. **A comparison that must fail on NaN** is written `~(x >= bound)`, not `x < bound`.
 
 ## Types and checks
@@ -47,6 +48,8 @@ Python rules: `harness:python`. Tests: `harness:code`. A reader checks one funct
   is unchanged by adding a constant per row; layer norm by a per-row shift and scale), monotonicity. Each test names the bug it fails on.
 - **A slow reference is the definition:** Python ints or a loop; the fast path equals it bit for bit, or within a
   named, measured tolerance.
+- **A wrong gradient** is found stage by stage: nudge the input with the grid and every discrete choice held still, compare
+  each intermediate value, and take the first stage that disagrees. The end result only says that one exists.
 - **Small domains are enumerated,** not sampled: every 8-bit or 16-bit input.
 - **Generators aim at the dtype's edges:** min, max, +0 and -0, subnormal, NaN, inf, one step past saturation.
 - Strategies, tolerances, `assert_close`: `references/properties.md`.
